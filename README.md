@@ -1,0 +1,64 @@
+# Shomoysoft Manager
+
+Internal project & finance manager for Shomoysoft. Every project is a central record holding its client, proposals, payment requests (proforma invoices), payments, receipts, documents and a timeline.
+
+**Stack:** Laravel 13 · Filament 5 (admin UI) · MySQL · DomPDF · Docker + Traefik on the VPS.
+
+## Modules
+
+| Area | What it does |
+|---|---|
+| **Dashboard** | Projects / active / completed, total value, received, outstanding & overdue, 12-month revenue chart, payments due, recent projects |
+| **Clients** | Company profile with all projects, payment history, documents and timeline |
+| **Projects** | `PRJ-2026-001` IDs, status pipeline (Lead → Proposal Sent → Approved → Payment Pending → In Progress → Review → Completed / Cancelled), value / received / outstanding, assignee & team |
+| **Proposals & Quotations** | Line items, discount, scope, timeline, payment terms → `SS-PROP-2026-001.pdf`. Marking *Sent* / *Accepted* moves the project forward automatically |
+| **Payment Requests** | Proforma invoices per stage (e.g. 50% commencement) → `SS-PI-2026-001.pdf`, with bank / bKash details. Status updates itself as payments arrive; overdue ones are flagged |
+| **Payments & Receipts** | Bank transfer, cash, bKash, Nagad, cheque, other + reference no. Each payment generates a money receipt `SS-RCPT-2026-001.pdf` with amount in words |
+| **Documents** | Generated PDFs + uploads (agreements, logos, content…), stored privately per project under `storage/app/private/projects/{PRJ-code}/` |
+| **Timeline** | Automatic log of every event (status changes, PDFs, payments) plus manual notes, meetings and calls |
+| **Users & roles** | *Admin*: everything. *Staff*: create & edit, but cannot delete records or manage users / settings |
+| **Settings** | Company name, logo, address, bank & mobile banking details, signatory, default terms — printed on every PDF |
+
+## Typical flow
+
+1. **Clients → New client** (or create the client from inside the project form).
+2. **Projects → New project**, set the value.
+3. On the project page, **More → New proposal**. Add items, then **Generate PDF**. Mark it *Sent*, then *Accepted*.
+4. On the project page, click **Payment request**: e.g. *Project Commencement*, 50%. The amount is calculated for you and the PDF is generated.
+5. When the money arrives, click **Record payment** (on the project, on the request, or from the dashboard). The receipt is generated and offered for download.
+
+## Local development (WSL)
+
+```bash
+cp .env.example .env            # set DB_* and ADMIN_* values
+composer install
+php artisan key:generate
+php artisan migrate --seed      # creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD
+php artisan storage:link
+php artisan serve --port=8010   # http://localhost:8010/admin
+```
+
+Optional sample data: `php artisan db:seed --class=DemoSeeder`. Reset to a clean database: `php artisan migrate:fresh --seed`. This deletes everything.
+
+Tests: `php artisan test`. Style: `vendor/bin/pint`.
+
+## Deployment
+
+The pipeline is the same as gov-service and gas-distribution. A push to `main` runs CI (Pint + tests), builds the `app` and `nginx` images on GitHub, pushes them to GHCR (`ghcr.io/jubaerhossainece/shomoysoft-manager-*`), then SSHes into the VPS and runs `docker compose pull && up -d`.
+
+One-time VPS setup:
+
+1. Clone the repo to the deploy path and `cp .env.docker.example .env.docker`. Fill in the `DB_*` and `ADMIN_PASSWORD` values. Leave `APP_KEY` empty; the first deploy generates it.
+2. Create the database: `CREATE DATABASE shomoysoft_manager CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+3. Set the domain in `docker/docker-compose.prod.yml` (currently `manager.shomoysoft.com`) and `APP_URL`.
+4. Add the repo secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` and `VPS_DEPLOY_PATH`, then push to `main`.
+5. After the first deploy, create the admin:
+   `docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env.docker exec app php artisan db:seed --force`
+
+**Back up both** the MySQL database and the `storage-data` Docker volume, which holds every document and receipt.
+
+## Notes
+
+- PDFs show amounts as `BDT 17,500.00`, because DomPDF's fonts have no ৳ glyph. The web UI uses ৳.
+- Numbers restart each year (`SS-PI-2027-001`) and never repeat, even if a record is deleted.
+- **PDF** on any proposal, request or receipt always rebuilds it from the current data and replaces the stored file.

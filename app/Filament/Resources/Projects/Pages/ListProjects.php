@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Filament\Resources\Projects\Pages;
+
+use App\Enums\ProjectStatus;
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Models\Project;
+use Filament\Actions\CreateAction;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Schemas\Components\Tabs\Tab;
+use Illuminate\Database\Eloquent\Builder;
+
+class ListProjects extends ListRecords
+{
+    protected static string $resource = ProjectResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [CreateAction::make()->label('New project')];
+    }
+
+    public function getTabs(): array
+    {
+        $pipeline = [ProjectStatus::Lead, ProjectStatus::ProposalSent];
+
+        return [
+            'all' => Tab::make('All'),
+            'active' => Tab::make('Active')
+                ->badge(Project::whereIn('status', ProjectStatus::active())->count())
+                ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', ProjectStatus::active())),
+            'pipeline' => Tab::make('Leads & proposals')
+                ->badge(Project::whereIn('status', $pipeline)->count())
+                ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', $pipeline)),
+            'unpaid' => Tab::make('With outstanding')
+                ->modifyQueryUsing(fn (Builder $query) => $query
+                    ->whereColumn('amount_received', '<', 'total_value')
+                    ->where('status', '!=', ProjectStatus::Cancelled)),
+            'completed' => Tab::make('Completed')
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', ProjectStatus::Completed)),
+            'cancelled' => Tab::make('Cancelled')
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', ProjectStatus::Cancelled)),
+        ];
+    }
+
+    public function getDefaultActiveTab(): string|int|null
+    {
+        return 'all';
+    }
+}

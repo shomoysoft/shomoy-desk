@@ -1,0 +1,58 @@
+name: shomoysoft-manager
+
+services:
+  app:
+    # "image:" + "build:" together: local `docker compose build` still works,
+    # while the VPS deploy never builds and instead pulls this tag from GHCR —
+    # see .github/workflows/deploy.yml.
+    image: ghcr.io/jubaerhossainece/shomoysoft-manager-app:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: app
+    restart: unless-stopped
+    volumes:
+      # Holds every uploaded and generated document — back this volume up.
+      - storage-data:/var/www/html/storage
+    environment:
+      DB_HOST: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ../.env.docker
+
+  nginx:
+    image: ghcr.io/jubaerhossainece/shomoysoft-manager-nginx:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: nginx
+    restart: unless-stopped
+    # Direct-port fallback, independent of Traefik. "${APP_PORT}" is resolved by
+    # Compose itself, so always run compose with `--env-file .env.docker`.
+    ports:
+      - "${APP_PORT:-8899}:80"
+    volumes:
+      # Read-only, so public/storage (the company logo) resolves inside nginx too.
+      # Private documents are never served by nginx — only via the authenticated
+      # /documents routes in Laravel.
+      - storage-data:/var/www/html/storage:ro
+    depends_on:
+      - app
+    # Joins the external network the host's shared Traefik instance watches.
+    networks:
+      - default
+      - proxy
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.routers.shomoysoftmanager.rule: Host(`shomoysoft-manager.local`)
+      traefik.http.routers.shomoysoftmanager.entrypoints: web
+      traefik.http.services.shomoysoftmanager.loadbalancer.server.port: "80"
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  storage-data:

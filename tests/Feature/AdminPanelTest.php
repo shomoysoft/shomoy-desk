@@ -1,0 +1,232 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentRequestStatus;
+use App\Filament\Pages\Settings;
+use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Resources\Clients\RelationManagers as ClientRelations;
+use App\Filament\Resources\Documents\DocumentResource;
+use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
+use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
+use App\Filament\Resources\Payments\PaymentResource;
+use App\Filament\Resources\Projects\Pages\ViewProject;
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Filament\Resources\Projects\RelationManagers as ProjectRelations;
+use App\Filament\Resources\Proposals\Pages\CreateProposal;
+use App\Filament\Resources\Proposals\ProposalResource;
+use App\Filament\Resources\Shared\ActivitiesRelationManager;
+use App\Filament\Resources\Shared\DocumentsRelationManager;
+use App\Filament\Resources\Users\UserResource;
+use App\Filament\Widgets\PaymentsDue;
+use App\Filament\Widgets\RecentProjects;
+use App\Filament\Widgets\RevenueChart;
+use App\Filament\Widgets\StatsOverview;
+use App\Models\Document;
+use App\Models\Payment;
+use App\Models\PaymentRequest;
+use App\Models\Project;
+use App\Models\Proposal;
+use App\Models\Setting;
+use App\Models\User;
+use App\Services\DocumentGenerator;
+use Database\Seeders\DemoSeeder;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class AdminPanelTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake(Document::DISK);
+        Storage::fake('public');
+
+        $this->admin = User::factory()->admin()->create();
+        $this->seed(DemoSeeder::class);
+    }
+
+    public function test_every_admin_page_renders(): void
+    {
+        $this->actingAs($this->admin);
+
+        $project = Project::first();
+        $urls = [
+            '/admin',
+            ClientResource::getUrl('index'),
+            ClientResource::getUrl('create'),
+            ClientResource::getUrl('view', ['record' => $project->client]),
+            ClientResource::getUrl('edit', ['record' => $project->client]),
+            ProjectResource::getUrl('index'),
+            ProjectResource::getUrl('create'),
+            ProjectResource::getUrl('view', ['record' => $project]),
+            ProjectResource::getUrl('edit', ['record' => $project]),
+            ProposalResource::getUrl('index'),
+            ProposalResource::getUrl('create', ['project_id' => $project->id]),
+            ProposalResource::getUrl('edit', ['record' => Proposal::first()]),
+            PaymentRequestResource::getUrl('index'),
+            PaymentRequestResource::getUrl('create'),
+            PaymentRequestResource::getUrl('edit', ['record' => PaymentRequest::first()]),
+            PaymentResource::getUrl('index'),
+            PaymentResource::getUrl('create'),
+            PaymentResource::getUrl('edit', ['record' => Payment::first()]),
+            DocumentResource::getUrl('index'),
+            UserResource::getUrl('index'),
+            Settings::getUrl(),
+        ];
+
+        foreach ($urls as $url) {
+            $this->get($url)->assertOk();
+        }
+    }
+
+    public function test_relation_managers_and_widgets_render(): void
+    {
+        $this->actingAs($this->admin);
+        $project = Project::first();
+        DocumentGenerator::receipt(Payment::first());
+
+        $projectManagers = [
+            ProjectRelations\PaymentRequestsRelationManager::class,
+            ProjectRelations\PaymentsRelationManager::class,
+            ProjectRelations\ProposalsRelationManager::class,
+            DocumentsRelationManager::class,
+            ActivitiesRelationManager::class,
+        ];
+
+        foreach ($projectManagers as $manager) {
+            Livewire::test($manager, ['ownerRecord' => $project, 'pageClass' => ViewProject::class])->assertOk();
+        }
+
+        foreach ([ClientRelations\ProjectsRelationManager::class, ClientRelations\PaymentsRelationManager::class, DocumentsRelationManager::class, ActivitiesRelationManager::class] as $manager) {
+            Livewire::test($manager, ['ownerRecord' => $project->client, 'pageClass' => ViewClient::class])->assertOk();
+        }
+
+        foreach ([StatsOverview::class, RevenueChart::class, PaymentsDue::class, RecentProjects::class] as $widget) {
+            Livewire::test($widget)->assertOk();
+        }
+    }
+
+    public function test_recording_a_payment_from_a_request_marks_it_paid_and_creates_a_receipt(): void
+    {
+        $this->actingAs($this->admin);
+        $request = PaymentRequest::where('status', PaymentRequestStatus::Pending)->firstOrFail();
+
+        Livewire::test(ListPaymentRequests::class)
+            ->callAction(TestAction::make('recordPayment')->table($request), data: [
+                'amount' => 17500,
+                'method' => PaymentMethod::Bkash->value,
+                'reference' => 'BK123',
+                'paid_at' => today()->toDateString(),
+            ])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(PaymentRequestStatus::Paid, $request->refresh()->status);
+        $this->assertEquals(35000, $request->project->refresh()->amount_received);
+
+        $payment = $request->payments()->firstOrFail();
+        $this->assertSame($this->admin->id, $payment->received_by);
+        $this->assertNotNull($payment->document);
+        Storage::disk(Document::DISK)->assertExists($payment->document->file_path);
+    }
+
+    public function test_project_payment_can_be_recorded_from_header_and_payments_tab(): void
+    {
+        $this->actingAs($this->admin);
+        $project = Project::first();
+        $data = ['amount' => 5000, 'method' => PaymentMethod::Cash->value, 'paid_at' => today()->toDateString()];
+
+        Livewire::test(ViewProject::class, ['record' => $project->getRouteKey()])
+            ->callAction('recordProjectPayment', data: $data)
+            ->assertHasNoFormErrors();
+
+        Livewire::test(ProjectRelations\PaymentsRelationManager::class, ['ownerRecord' => $project, 'pageClass' => ViewProject::class])
+            ->callAction(TestAction::make('recordProjectPayment')->table(), data: $data)
+            ->assertHasNoFormErrors();
+
+        // Demo data already has ৳17,500 received; the form pre-selects the open request.
+        $this->assertEquals(27500, $project->refresh()->amount_received);
+        $this->assertSame(3, $project->payments()->count());
+    }
+
+    public function test_project_page_creates_a_payment_request_with_pdf(): void
+    {
+        $this->actingAs($this->admin);
+        $project = Project::first();
+
+        Livewire::test(ViewProject::class, ['record' => $project->getRouteKey()])
+            ->callAction('newPaymentRequest', data: [
+                'stage' => 'Milestone Payment',
+                'percentage' => 20,
+                'amount' => 7000,
+                'issue_date' => today()->toDateString(),
+                'due_date' => today()->addWeek()->toDateString(),
+            ])
+            ->assertHasNoFormErrors();
+
+        $request = $project->paymentRequests()->where('stage', 'Milestone Payment')->firstOrFail();
+        $this->assertEquals(7000, $request->amount);
+        $this->assertNotNull($request->document);
+    }
+
+    public function test_proposal_can_be_created_from_the_form(): void
+    {
+        $this->actingAs($this->admin);
+        $project = Project::first();
+
+        Livewire::test(CreateProposal::class)
+            ->fillForm([
+                'project_id' => $project->id,
+                'title' => 'Phase 2 — Mobile App',
+                'items' => [['description' => 'Android app', 'quantity' => 1, 'unit_price' => 60000, 'details' => null]],
+                'discount' => 5000,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $proposal = Proposal::where('title', 'Phase 2 — Mobile App')->firstOrFail();
+        $this->assertEquals(55000, $proposal->total);
+    }
+
+    public function test_settings_are_saved_and_used_on_documents(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(Settings::class)
+            ->fillForm(['company_name' => 'Shomoysoft Ltd', 'bank_details' => 'City Bank 123'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('Shomoysoft Ltd', Setting::get('company_name'));
+        $this->assertSame('City Bank 123', setting('bank_details'));
+    }
+
+    public function test_staff_cannot_manage_users_settings_or_delete_records(): void
+    {
+        $staff = User::factory()->create();
+        $this->actingAs($staff);
+
+        $this->get(UserResource::getUrl('index'))->assertForbidden();
+        $this->get(Settings::getUrl())->assertForbidden();
+        $this->get(ProjectResource::getUrl('index'))->assertOk();
+
+        $this->assertFalse($staff->can('delete', Project::first()));
+        $this->assertTrue($this->admin->can('delete', Project::first()));
+    }
+
+    public function test_inactive_users_cannot_access_the_panel(): void
+    {
+        $this->actingAs(User::factory()->create(['is_active' => false]))
+            ->get('/admin')
+            ->assertForbidden();
+    }
+}
