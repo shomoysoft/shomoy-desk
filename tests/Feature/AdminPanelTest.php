@@ -61,7 +61,7 @@ class AdminPanelTest extends TestCase
 
         $project = Project::first();
         $urls = [
-            '/admin',
+            '/',
             ClientResource::getUrl('index'),
             ClientResource::getUrl('create'),
             ClientResource::getUrl('view', ['record' => $project->client]),
@@ -226,7 +226,7 @@ class AdminPanelTest extends TestCase
     public function test_inactive_users_cannot_access_the_panel(): void
     {
         $this->actingAs(User::factory()->create(['is_active' => false]))
-            ->get('/admin')
+            ->get('/')
             ->assertForbidden();
     }
 }

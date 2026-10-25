@@ -35,7 +35,7 @@ composer install
 php artisan key:generate
 php artisan migrate --seed      # creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD
 php artisan storage:link
-php artisan serve --port=8010   # http://localhost:8010/admin
+php artisan serve --port=8010   # http://localhost:8010
 ```
 
 Optional sample data: `php artisan db:seed --class=DemoSeeder`. Reset to a clean database: `php artisan migrate:fresh --seed`. This deletes everything.
