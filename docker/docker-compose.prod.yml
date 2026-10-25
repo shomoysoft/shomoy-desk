@@ -3,12 +3,13 @@ name: shomoysoft-manager
 # Production-only overlay on top of docker-compose.yml — real domain, TLS
 # entrypoint and the VPS Traefik's ACME certresolver ("le").
 #
-# TODO: confirm the production hostname before the first deploy and keep it in
-# sync with APP_URL in the VPS's .env.docker.
+# Keep the hostname in sync with APP_URL in the VPS's .env.docker. Its DNS A
+# record must point at the VPS before the first deploy, or the Let's Encrypt
+# certificate request fails and Traefik serves its self-signed default.
 
 services:
   nginx:
     labels:
-      traefik.http.routers.shomoysoftmanager.rule: Host(`manager.shomoysoft.com`)
+      traefik.http.routers.shomoysoftmanager.rule: Host(`desk.shomoysoft.com`)
       traefik.http.routers.shomoysoftmanager.entrypoints: websecure
       traefik.http.routers.shomoysoftmanager.tls.certresolver: le

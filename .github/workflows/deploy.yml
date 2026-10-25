@@ -17,7 +17,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_OWNER: jubaerhossainece
+  IMAGE_OWNER: shomoysoft
   IMAGE_NAME: shomoysoft-manager
 
 jobs:

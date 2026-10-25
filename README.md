@@ -44,13 +44,13 @@ Tests: `php artisan test`. Style: `vendor/bin/pint`.
 
 ## Deployment
 
-The pipeline is the same as gov-service and gas-distribution. A push to `main` runs CI (Pint + tests), builds the `app` and `nginx` images on GitHub, pushes them to GHCR (`ghcr.io/jubaerhossainece/shomoysoft-manager-*`), then SSHes into the VPS and runs `docker compose pull && up -d`.
+The pipeline is the same as gov-service and gas-distribution. A push to `main` runs CI (Pint + tests), builds the `app` and `nginx` images on GitHub, pushes them to GHCR (`ghcr.io/shomoysoft/shomoysoft-manager-*`), then SSHes into the VPS and runs `docker compose pull && up -d`.
 
 One-time VPS setup:
 
 1. Clone the repo to the deploy path and `cp .env.docker.example .env.docker`. Fill in the `DB_*` and `ADMIN_PASSWORD` values. Leave `APP_KEY` empty; the first deploy generates it.
-2. Create the database: `CREATE DATABASE shomoysoft_manager CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-3. Set the domain in `docker/docker-compose.prod.yml` (currently `manager.shomoysoft.com`) and `APP_URL`.
+2. Create the database: `CREATE DATABASE shomoy_desk CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+3. Point the domain's DNS A record at the VPS. The domain is set in `docker/docker-compose.prod.yml` (currently `desk.shomoysoft.com`) and in `APP_URL`.
 4. Add the repo secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` and `VPS_DEPLOY_PATH`, then push to `main`.
 5. After the first deploy, create the admin:
    `docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env.docker exec app php artisan db:seed --force`
