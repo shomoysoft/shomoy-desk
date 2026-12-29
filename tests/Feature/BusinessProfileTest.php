@@ -339,7 +339,8 @@ class BusinessProfileTest extends TestCase
         $unrelated = Task::factory()->create(['client_id' => $client->id]);
 
         $this->actingAs($helper);
-        $this->get(TaskResource::getUrl('index'))->assertOk()->assertSee('Hidden Ltd')
+        $this->get('/activities')->assertRedirect('/tasks');
+        $this->get('/tasks')->assertOk()->assertSee('Hidden Ltd')
             ->assertDontSee(ClientResource::getUrl('view', ['record' => $client]))->assertDontSee('01555000111');
         Livewire::test(ListTasks::class)
             ->assertCanSeeTableRecords([$task])->assertCanNotSeeTableRecords([$unrelated])
