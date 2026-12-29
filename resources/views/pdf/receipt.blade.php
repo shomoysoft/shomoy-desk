@@ -17,11 +17,6 @@
             ->filter(fn ($p) => $p->paid_at->lt($payment->paid_at) || ($p->paid_at->eq($payment->paid_at) && $p->id <= $payment->id))
             ->sum('amount');
         $outstanding = max(0, (float) $project->total_value - $receivedToDate);
-
-        // The uploaded signature is the signatory's, so never print it above another receiver's name.
-        $normalize = fn (?string $name): string => (string) str($name)->squish()->lower();
-        $signedBySignatory = ! $payment->receiver
-            || $normalize($payment->receiver->name) === $normalize(setting('signatory_name'));
     @endphp
 
     <table class="items" style="margin-top: 20px">
@@ -43,6 +38,9 @@
                 <tr><td>Transaction / reference no.</td><td>{{ $payment->reference }}</td></tr>
             @endif
             <tr><td>Payment date</td><td>{{ $payment->paid_at->format('d M Y') }}</td></tr>
+            @if ($payment->receiver)
+                <tr><td>Received by</td><td>{{ $payment->receiver->name }}</td></tr>
+            @endif
             @if ($payment->notes)
                 <tr><td>Notes</td><td class="pre">{{ $payment->notes }}</td></tr>
             @endif
@@ -61,11 +59,7 @@
     <table style="margin-top: 10px">
         <tr>
             <td>
-                @include('pdf.signature', [
-                    'name' => $payment->receiver?->name ?? (setting('signatory_name') ?: setting('company_name')),
-                    'caption' => 'Received by',
-                    'signed' => $signedBySignatory,
-                ])
+                @include('pdf.signature', ['name' => setting('signatory_name') ?: setting('company_name'), 'caption' => setting('signatory_title')])
             </td>
             <td class="right muted" style="vertical-align: bottom; font-size: 9px">
                 Computer-generated receipt — {{ now()->format('d M Y, h:i A') }}

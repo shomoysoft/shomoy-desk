@@ -131,7 +131,7 @@ class BillingFlowTest extends TestCase
         $this->assertSame(3, $project->documents()->count());
     }
 
-    public function test_signature_is_printed_except_above_another_receivers_name(): void
+    public function test_signature_is_printed_on_every_document_whoever_received_the_payment(): void
     {
         $project = Project::factory()->create();
         $proposal = Proposal::create(['project_id' => $project->id, 'title' => 'Website', 'issue_date' => today(), 'items' => [['description' => 'Site', 'quantity' => 1, 'unit_price' => 35000]]]);
@@ -140,7 +140,6 @@ class BillingFlowTest extends TestCase
             'project_id' => $project->id, 'amount' => 100, 'method' => PaymentMethod::Cash,
             'paid_at' => today(), 'received_by' => $receiver?->id,
         ]);
-        $signatoryReceipt = $payment(User::factory()->create(['name' => 'Company Owner']));
         $unassignedReceipt = $payment(null);
         $staffReceipt = $payment(User::factory()->create(['name' => 'Staff Member']));
 
@@ -149,7 +148,6 @@ class BillingFlowTest extends TestCase
             [
                 'proposal' => DocumentGenerator::proposal($proposal->refresh()),
                 'request' => DocumentGenerator::paymentRequest($request->refresh()),
-                'signatory' => DocumentGenerator::receipt($signatoryReceipt->refresh()),
                 'unassigned' => DocumentGenerator::receipt($unassignedReceipt->refresh()),
                 'staff' => DocumentGenerator::receipt($staffReceipt->refresh()),
             ],
@@ -158,14 +156,12 @@ class BillingFlowTest extends TestCase
         $unsigned = $imageCounts();
 
         $path = UploadedFile::fake()->image('signature.png', 600, 200)->store('settings', Document::DISK);
-        Setting::put(['signature' => $path, 'signatory_name' => 'company owner ']);
+        Setting::put(['signature' => $path, 'signatory_name' => 'Company Owner']);
         $signed = $imageCounts();
 
-        foreach (['proposal', 'request', 'signatory', 'unassigned'] as $document) {
-            $this->assertGreaterThan($unsigned[$document], $signed[$document], $document);
+        foreach ($signed as $document => $imageCount) {
+            $this->assertGreaterThan($unsigned[$document], $imageCount, $document);
         }
-
-        $this->assertSame($unsigned['staff'], $signed['staff']);
     }
 
     public function test_documents_are_only_served_to_signed_in_users(): void

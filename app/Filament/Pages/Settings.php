@@ -115,7 +115,7 @@ class Settings extends Page
                                     ->validationMessages(['dimensions' => 'The signature image is too large. Use one up to 1200 × 600 pixels.'])
                                     ->directory('settings')
                                     ->maxSize(2048)
-                                    ->helperText('PNG with a transparent background works best. Printed on new proposals and payment requests, and on receipts when the receiver\'s name matches the signatory name.')
+                                    ->helperText('PNG with a transparent background works best. Printed on new proposals, payment requests and receipts.')
                                     ->columnSpanFull(),
                                 Textarea::make('proposal_terms')->label('Default proposal terms & conditions')->rows(6)->columnSpanFull(),
                                 Textarea::make('invoice_terms')->label('Note printed on payment requests')->rows(3)->columnSpanFull(),
