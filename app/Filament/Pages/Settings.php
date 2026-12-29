@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\Document;
 use App\Models\Setting;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -18,6 +19,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Storage;
 use UnitEnum;
 
 /**
@@ -99,6 +101,22 @@ class Settings extends Page
                             ->schema([
                                 TextInput::make('signatory_name')->helperText('Printed under the signature line.'),
                                 TextInput::make('signatory_title')->label('Signatory title'),
+                                FileUpload::make('signature')
+                                    ->image()
+                                    ->acceptedFileTypes(['image/png', 'image/jpeg'])
+                                    ->disk(Document::DISK)
+                                    ->visibility('private')
+                                    // DomPDF is very slow on large transparent PNGs: the browser shrinks them, the rule is the safety net.
+                                    ->automaticallyResizeImagesMode('contain')
+                                    ->automaticallyResizeImagesToWidth('900')
+                                    ->automaticallyResizeImagesToHeight('300')
+                                    ->automaticallyUpscaleImagesWhenResizing(false)
+                                    ->rule('dimensions:max_width=1200,max_height=600')
+                                    ->validationMessages(['dimensions' => 'The signature image is too large. Use one up to 1200 × 600 pixels.'])
+                                    ->directory('settings')
+                                    ->maxSize(2048)
+                                    ->helperText('PNG with a transparent background works best. Printed on new proposals and payment requests, and on receipts when the receiver\'s name matches the signatory name.')
+                                    ->columnSpanFull(),
                                 Textarea::make('proposal_terms')->label('Default proposal terms & conditions')->rows(6)->columnSpanFull(),
                                 Textarea::make('invoice_terms')->label('Note printed on payment requests')->rows(3)->columnSpanFull(),
                             ]),
@@ -122,7 +140,14 @@ class Settings extends Page
 
     public function save(): void
     {
+        $previousSignature = setting('signature');
+
         Setting::put($this->form->getState());
+
+        // Don't keep old copies of a signature once it is replaced or removed.
+        if ($previousSignature && $previousSignature !== setting('signature')) {
+            Storage::disk(Document::DISK)->delete($previousSignature);
+        }
 
         Notification::make()->title('Settings saved')->success()->send();
     }

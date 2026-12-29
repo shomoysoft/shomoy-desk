@@ -25,6 +25,7 @@ class Setting extends Model
         'mobile_banking' => '',
         'signatory_name' => '',
         'signatory_title' => 'Managing Director',
+        'signature' => null,
         'proposal_terms' => "1. Prices are in Bangladeshi Taka (BDT).\n2. Work begins after the first payment is received.\n3. Domain and hosting charges are not included unless stated.\n4. Any change outside the agreed scope will be quoted separately.",
         'invoice_terms' => 'Please make the payment by the due date and mention the invoice number as the payment reference.',
         'payment_due_days' => '7',

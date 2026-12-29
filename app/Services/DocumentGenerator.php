@@ -74,7 +74,12 @@ class DocumentGenerator
         string $title,
         string $number,
     ): Document {
-        $pdf = Pdf::loadView($view, [...$data, 'project' => $project, 'logoPath' => static::logoPath()])
+        $pdf = Pdf::loadView($view, [
+            ...$data,
+            'project' => $project,
+            'logoPath' => static::logoPath(),
+            'signaturePath' => static::signaturePath(),
+        ])
             ->setPaper('a4')
             ->setOption('isFontSubsettingEnabled', true);
 
@@ -119,5 +124,13 @@ class DocumentGenerator
         }
 
         return file_exists(public_path('images/logo.png')) ? public_path('images/logo.png') : null;
+    }
+
+    private static function signaturePath(): ?string
+    {
+        $signature = setting('signature');
+        $disk = Storage::disk(Document::DISK);
+
+        return $signature && $disk->exists($signature) ? $disk->path($signature) : null;
     }
 }

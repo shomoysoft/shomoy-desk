@@ -35,6 +35,7 @@ use App\Services\DocumentGenerator;
 use Database\Seeders\DemoSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -208,6 +209,44 @@ class AdminPanelTest extends TestCase
 
         $this->assertSame('Shomoysoft Ltd', Setting::get('company_name'));
         $this->assertSame('City Bank 123', setting('bank_details'));
+    }
+
+    public function test_signature_is_stored_privately_and_deleted_when_removed(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(Settings::class)
+            ->fillForm(['signature' => UploadedFile::fake()->image('signature.png', 600, 200)])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $path = setting('signature');
+        Storage::disk(Document::DISK)->assertExists($path);
+        Storage::disk('public')->assertMissing($path);
+
+        Livewire::test(Settings::class)->call('save')->assertHasNoFormErrors();
+        $this->assertSame($path, setting('signature'));
+        Storage::disk(Document::DISK)->assertExists($path);
+
+        Livewire::test(Settings::class)
+            ->set('data.signature', [])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertNull(setting('signature'));
+        Storage::disk(Document::DISK)->assertMissing($path);
+    }
+
+    public function test_oversized_signature_is_rejected(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(Settings::class)
+            ->fillForm(['signature' => UploadedFile::fake()->image('signature.png', 2400, 800)])
+            ->call('save')
+            ->assertHasFormErrors(['signature']);
+
+        $this->assertNull(setting('signature'));
     }
 
     public function test_staff_cannot_manage_users_settings_or_delete_records(): void

@@ -95,10 +95,7 @@
     <table style="margin-top: 10px">
         <tr>
             <td>
-                <div class="signature">
-                    <strong>{{ setting('signatory_name') ?: setting('company_name') }}</strong><br>
-                    <span class="muted">{{ setting('signatory_title') }}, {{ setting('company_name') }}</span>
-                </div>
+                @include('pdf.signature', ['name' => setting('signatory_name') ?: setting('company_name'), 'caption' => setting('signatory_title')])
             </td>
             <td>
                 <div class="signature" style="margin-left: auto">

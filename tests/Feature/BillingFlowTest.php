@@ -12,9 +12,11 @@ use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Project;
 use App\Models\Proposal;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\DocumentGenerator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -127,6 +129,43 @@ class BillingFlowTest extends TestCase
         // Regenerating updates the same document record instead of adding another.
         DocumentGenerator::receipt($payment->refresh());
         $this->assertSame(3, $project->documents()->count());
+    }
+
+    public function test_signature_is_printed_except_above_another_receivers_name(): void
+    {
+        $project = Project::factory()->create();
+        $proposal = Proposal::create(['project_id' => $project->id, 'title' => 'Website', 'issue_date' => today(), 'items' => [['description' => 'Site', 'quantity' => 1, 'unit_price' => 35000]]]);
+        $request = PaymentRequest::create(['project_id' => $project->id, 'stage' => 'Advance', 'amount' => 17500, 'issue_date' => today()]);
+        $payment = fn (?User $receiver): Payment => Payment::create([
+            'project_id' => $project->id, 'amount' => 100, 'method' => PaymentMethod::Cash,
+            'paid_at' => today(), 'received_by' => $receiver?->id,
+        ]);
+        $signatoryReceipt = $payment(User::factory()->create(['name' => 'Company Owner']));
+        $unassignedReceipt = $payment(null);
+        $staffReceipt = $payment(User::factory()->create(['name' => 'Staff Member']));
+
+        $imageCounts = fn (): array => array_map(
+            fn (Document $document): int => substr_count(Storage::disk(Document::DISK)->get($document->file_path), '/Subtype /Image'),
+            [
+                'proposal' => DocumentGenerator::proposal($proposal->refresh()),
+                'request' => DocumentGenerator::paymentRequest($request->refresh()),
+                'signatory' => DocumentGenerator::receipt($signatoryReceipt->refresh()),
+                'unassigned' => DocumentGenerator::receipt($unassignedReceipt->refresh()),
+                'staff' => DocumentGenerator::receipt($staffReceipt->refresh()),
+            ],
+        );
+
+        $unsigned = $imageCounts();
+
+        $path = UploadedFile::fake()->image('signature.png', 600, 200)->store('settings', Document::DISK);
+        Setting::put(['signature' => $path, 'signatory_name' => 'company owner ']);
+        $signed = $imageCounts();
+
+        foreach (['proposal', 'request', 'signatory', 'unassigned'] as $document) {
+            $this->assertGreaterThan($unsigned[$document], $signed[$document], $document);
+        }
+
+        $this->assertSame($unsigned['staff'], $signed['staff']);
     }
 
     public function test_documents_are_only_served_to_signed_in_users(): void

@@ -74,8 +74,5 @@
 
     <div class="muted" style="margin-top: 14px; font-size: 9px">This is a proforma invoice (payment request). An official money receipt will be issued once payment is received.</div>
 
-    <div class="signature">
-        <strong>{{ setting('signatory_name') ?: setting('company_name') }}</strong><br>
-        <span class="muted">{{ setting('signatory_title') }}, {{ setting('company_name') }}</span>
-    </div>
+    @include('pdf.signature', ['name' => setting('signatory_name') ?: setting('company_name'), 'caption' => setting('signatory_title')])
 @endsection

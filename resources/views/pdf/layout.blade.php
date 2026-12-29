@@ -27,6 +27,8 @@
         .words { background: #f1f5f9; border-left: 3px solid {{ $brand }}; padding: 7px 10px; margin-top: 12px; }
         .pre { white-space: pre-line; }
         .signature { margin-top: 50px; width: 220px; border-top: 1px solid #94a3b8; padding-top: 4px; }
+        .signature-image { height: 50px; }
+        .signature-image img { max-height: 48px; max-width: 220px; }
         .footer { position: fixed; bottom: -40px; left: 0; right: 0; text-align: center; font-size: 8.5px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 6px; }
         .stamp { display: inline-block; padding: 4px 14px; border: 2px solid; border-radius: 6px; font-weight: bold; font-size: 12px; letter-spacing: 2px; }
     </style>
