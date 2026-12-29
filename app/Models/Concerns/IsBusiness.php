@@ -89,7 +89,8 @@ trait IsBusiness
         return $this->communications()->exists()
             || $this->tasksToKeep()->exists()
             || $this->requirements()->exists()
-            || $this->documents()->exists();
+            || $this->documents()->exists()
+            || ($this instanceof Lead && $this->questions()->exists());
     }
 
     /** The tasks that are part of the history. */

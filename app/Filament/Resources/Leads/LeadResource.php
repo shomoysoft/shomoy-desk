@@ -15,9 +15,11 @@ use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Leads\RelationManagers\DocumentRequestsRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
+use App\Filament\Resources\Leads\RelationManagers\QuestionsRelationManager;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Shared\BusinessProfile;
 use App\Filament\Resources\Shared\ContactsRelationManager;
+use App\Filament\Resources\Shared\RequirementsRelationManager;
 use App\Filament\Resources\Shared\TasksRelationManager;
 use App\Models\Lead;
 use App\Models\Proposal;
@@ -114,7 +116,14 @@ class LeadResource extends Resource
                     ->tabs([
                         Tab::make('Overview')->icon(Heroicon::OutlinedBuildingOffice2)->columns(['lg' => 3])->schema(static::overview()),
                         BusinessProfile::interactionsTab('Conversation', ViewLead::class),
-                        BusinessProfile::requirementsTab(ViewLead::class, [static::requirements()]),
+                        Tab::make('Discovery')->icon(Heroicon::OutlinedLightBulb)
+                            ->badge(fn (Lead $record) => $record->questions()->open()->count() ?: null)
+                            ->badgeTooltip('Questions still to ask')
+                            ->schema([
+                                static::requirements(),
+                                BusinessProfile::panel(QuestionsRelationManager::class, ViewLead::class),
+                                BusinessProfile::panel(RequirementsRelationManager::class, ViewLead::class),
+                            ]),
                         Tab::make('Documents')->icon(Heroicon::OutlinedPaperClip)
                             ->badge(fn (Lead $record) => $record->documents()->count() ?: null)
                             ->schema([
@@ -177,7 +186,8 @@ class LeadResource extends Resource
 
     private static function requirements(): Section
     {
-        return Section::make('Business requirements')
+        return Section::make('Business understanding')
+            ->collapsible()
             ->headerActions([LeadActions::updateRequirements()])
             ->columns(2)
             ->schema([

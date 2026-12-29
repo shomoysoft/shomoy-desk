@@ -34,7 +34,9 @@ class BusinessProfile
                 ->badge(fn (Lead|Client $record) => $record->tasks()->open()->count() ?: null)
                 ->badgeColor(fn (Lead|Client $record) => $record->tasks()->overdue()->exists() ? 'danger' : 'primary')
                 ->schema([static::panel(TasksRelationManager::class, $page)]),
-            static::requirementsTab($page, $requirements),
+            Tab::make('Requirements')->icon(Heroicon::OutlinedClipboardDocumentList)
+                ->badge(fn (Lead|Client $record) => $record->requirements()->count() ?: null)
+                ->schema([...$requirements, static::panel(RequirementsRelationManager::class, $page)]),
         ];
     }
 
@@ -44,17 +46,6 @@ class BusinessProfile
         return Tab::make($label)->icon(Heroicon::OutlinedChatBubbleLeftRight)
             ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
             ->schema([static::panel(InteractionsRelationManager::class, $page)]);
-    }
-
-    /**
-     * @param  class-string  $page
-     * @param  array<int, Component>  $requirements  Shown above the list of requirements
-     */
-    public static function requirementsTab(string $page, array $requirements = []): Tab
-    {
-        return Tab::make('Requirements')->icon(Heroicon::OutlinedClipboardDocumentList)
-            ->badge(fn (Lead|Client $record) => $record->requirements()->count() ?: null)
-            ->schema([...$requirements, static::panel(RequirementsRelationManager::class, $page)]);
     }
 
     /** A relation manager as the content of a tab. */

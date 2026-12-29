@@ -103,6 +103,12 @@ class Lead extends Model
         return $this->hasMany(Proposal::class, 'project_id', 'project_id');
     }
 
+    /** The questions prepared for this lead, in the order to ask them. */
+    public function questions(): HasMany
+    {
+        return $this->hasMany(LeadQuestion::class)->orderBy('position')->orderBy('id');
+    }
+
     public function documentRequests(): HasMany
     {
         return $this->hasMany(DocumentRequest::class);
@@ -314,6 +320,25 @@ class Lead extends Model
 
             $this->update(['stage' => $stage, 'lost_reason' => $lostReason]);
         });
+    }
+
+    /**
+     * Copy questions from the question bank, leaving out those the lead already has.
+     *
+     * @param  array<int, int|string>  $questionIds
+     */
+    public function addQuestions(array $questionIds): int
+    {
+        $questions = Question::active()->whereKey($questionIds)
+            ->whereNotIn('id', $this->questions()->whereNotNull('question_id')->pluck('question_id'))
+            ->orderBy('id')->get();
+
+        DB::transaction(fn () => $questions->each(fn (Question $question) => $this->questions()->create([
+            'question_id' => $question->id,
+            ...$question->only(['text', 'category', 'purpose']),
+        ])));
+
+        return $questions->count();
     }
 
     /** @param  array<int, string>  $names */

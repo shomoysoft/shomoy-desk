@@ -170,7 +170,7 @@ class BusinessFields
             ->options(fn () => static::contactOptions($business, array_filter([$selected])));
     }
 
-    private static function interactionSelect(Lead|Client $business): Select
+    public static function interactionSelect(Lead|Client $business): Select
     {
         return Select::make('activity_id')->searchable()
             ->options(fn () => $business->communications()->latest('happened_at')->get()

@@ -60,7 +60,7 @@ class LeadTest extends TestCase
 
         $this->get(LeadResource::getUrl('index'))->assertOk();
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()
-            ->assertSee(['Overview', 'Contacts', 'Conversation', 'Tasks', 'Requirements', 'Documents', 'Proposals', 'Send demo'])
+            ->assertSee(['Overview', 'Contacts', 'Conversation', 'Tasks', 'Discovery', 'Requirements', 'Documents', 'Proposals', 'Send demo'])
             ->assertSee('Stock, sales and due tracking')
             ->assertSee('<b>Dues</b>')
             ->assertSee('<i>First</i>')
@@ -103,11 +103,12 @@ class LeadTest extends TestCase
     public function test_adding_a_communication_saves_the_record_follow_up_and_status(): void
     {
         $lead = Lead::factory()->create();
+        $happenedAt = now()->subHour()->startOfMinute();
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
             ->callAction('addInteraction', data: [
                 'type' => 'online_meeting',
-                'happened_at' => now()->subHour()->startOfMinute()->toDateTimeString(),
+                'happened_at' => $happenedAt->toDateTimeString(),
                 'description' => 'Showed the demo',
                 'client_notes' => 'Wants Bangla screens',
                 'next_action' => 'Send price',
@@ -119,7 +120,7 @@ class LeadTest extends TestCase
         $record = $lead->communications()->sole();
         $this->assertSame(ActivityType::OnlineMeeting, $record->type);
         $this->assertSame(['Showed the demo', 'Wants Bangla screens', 'Send price'], [$record->description, $record->client_notes, $record->next_action]);
-        $this->assertTrue($record->happened_at->equalTo(now()->subHour()->startOfMinute()));
+        $this->assertTrue($record->happened_at->equalTo($happenedAt));
         $this->assertTrue($record->follow_up_date->isSameDay(today()->addDays(3)));
 
         $lead->refresh();

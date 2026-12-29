@@ -12,6 +12,7 @@ use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Clients\RelationManagers\PaymentsRelationManager;
 use App\Filament\Resources\Clients\RelationManagers\ProjectsRelationManager;
+use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Shared\ActivitiesRelationManager;
 use App\Filament\Resources\Shared\BusinessProfile;
@@ -24,6 +25,7 @@ use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
@@ -182,16 +184,25 @@ class ClientResource extends Resource
     /** What was written down while the client was still a lead, for people who can open that lead. */
     private static function firstConversations(): Section
     {
-        $summary = fn (Client $record) => auth()->user()->can('viewAny', Lead::class)
+        $leads = fn (Client $record) => auth()->user()->can('viewAny', Lead::class)
             ? $record->leads()->visibleTo(auth()->user())->oldest('id')->get()
-                ->map(fn (Lead $lead) => $lead->requirementsSummary(withItems: false))->filter()->implode("\n\n")
-            : '';
+            : collect();
+        $summary = fn (Client $record) => $leads($record)
+            ->map(fn (Lead $lead) => $lead->requirementsSummary(withItems: false))->filter()->implode("\n\n");
 
         return Section::make('From the lead')
             ->collapsible()
-            ->visible(fn (Client $record) => filled($summary($record)))
+            ->visible(fn (Client $record) => $leads($record)->isNotEmpty())
             ->schema([
-                BusinessProfile::longText('lead_requirements', 'Business requirements')->state($summary),
+                BusinessProfile::longText('lead_requirements', 'Business requirements')->state($summary)
+                    ->visible(fn (Client $record) => filled($summary($record))),
+                RepeatableEntry::make('from_leads')->label('Questions and answers are on the lead')->contained(false)
+                    ->state($leads)
+                    ->schema([
+                        TextEntry::make('name')->hiddenLabel()->color('primary')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                            ->formatStateUsing(fn (Lead $record) => $record->label())
+                            ->url(fn (Lead $record) => LeadResource::getUrl('view', ['record' => $record])),
+                    ]),
             ]);
     }
 
