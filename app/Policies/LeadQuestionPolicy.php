@@ -14,9 +14,9 @@ class LeadQuestionPolicy extends RecordPolicy
         return PermissionSection::Leads;
     }
 
-    /** Whoever can prepare questions can take one back, until there is an answer. */
+    /** Whoever can prepare questions can take one back, until there is an answer or a follow-up question. */
     public function delete(User $user, ?Model $record = null): bool
     {
-        return $this->update($user, $record) && (! $record || $record->answers->isEmpty());
+        return $this->update($user, $record) && (! $record || ($record->answers->isEmpty() && $record->followUps->isEmpty()));
     }
 }

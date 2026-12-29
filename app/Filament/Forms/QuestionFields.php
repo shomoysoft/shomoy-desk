@@ -6,9 +6,12 @@ use App\Enums\QuestionCategory;
 use App\Enums\QuestionStatus;
 use App\Models\Lead;
 use App\Models\LeadQuestion;
+use App\Models\LeadQuestionAnswer;
 use App\Models\Question;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\ToggleButtons;
@@ -54,25 +57,27 @@ class QuestionFields
     /** @return array<int, Component> */
     public static function answer(LeadQuestion $question): array
     {
-        $latest = $question->answers->first();
+        $original = $question->answers->first();
         $is = fn (Get $get, QuestionStatus $status) => in_array($get('status'), [$status, $status->value], true);
+        $discussed = fn (Get $get) => ! $is($get, QuestionStatus::NotAsked) && ! $is($get, QuestionStatus::NotApplicable);
+        $answer = Textarea::make('answer')->rows(4)->maxLength(10000);
 
         return [
-            ...($question->clarification ? [Text::make("To clarify: {$question->clarification}")->color('warning')] : []),
-            ...($latest ? [Text::make("Current answer: {$latest->answer}")] : []),
-            ToggleButtons::make('status')->label('Result')->required()->live()->inline()
+            ...($original ? [Text::make("Original answer: {$original->answer}")] : [
+                $answer->label('Answer')->autofocus()->visible($discussed)
+                    ->required(fn (Get $get) => $is($get, QuestionStatus::Answered) && ! $question->hasAnswer()),
+            ]),
+            ...$question->openFollowUps()->map(fn (LeadQuestionAnswer $followUp) => Textarea::make("replies.{$followUp->id}")
+                ->label("Follow-up: {$followUp->clarification}")->placeholder('Leave empty if you do not know yet')
+                ->rows(2)->maxLength(10000)->visible($discussed)),
+            ToggleButtons::make('status')->label('Status')->required()->live()->inline()
                 ->options(static::statuses($question))
                 ->colors(static::statuses($question)->map(fn (string $label, string $status) => QuestionStatus::from($status)->getColor())),
-            Textarea::make('answer')->label($latest ? 'New answer' : 'Answer')->rows(4)->maxLength(10000)->autofocus()
-                // Closing a clarification without writing down the result would lose it.
-                ->required(fn (Get $get) => $is($get, QuestionStatus::Answered) && (! $latest || $question->clarification))
-                ->helperText($latest ? 'The current answer stays in the history.' : null)
-                ->visible(fn (Get $get) => $is($get, QuestionStatus::Answered) || $is($get, QuestionStatus::NeedsClarification)),
-            Textarea::make('clarification')->label('What do we still need to ask?')->rows(2)->maxLength(2000)->required()
-                ->visible(fn (Get $get) => $is($get, QuestionStatus::NeedsClarification)),
-            Section::make('Notes, date and interaction')->compact()->collapsible()->collapsed()
-                ->visible(fn (Get $get) => $is($get, QuestionStatus::Answered) || $is($get, QuestionStatus::NeedsClarification))
+            static::followUps()->visible(fn (Get $get) => $is($get, QuestionStatus::NeedsClarification)),
+            Section::make($original ? 'Correct the original answer, notes, date and interaction' : 'Notes, date and interaction')
+                ->compact()->collapsible()->collapsed()->visible($discussed)
                 ->schema([
+                    ...($original ? [$answer->label('Corrected answer')->helperText('The original answer stays in the history.')] : []),
                     Textarea::make('notes')->label('Internal notes')->rows(2)->maxLength(10000),
                     DateTimePicker::make('answered_at')->label('Answered on')->required()->native(false)->seconds(false)
                         ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
@@ -81,11 +86,24 @@ class QuestionFields
         ];
     }
 
+    /** What we still have to ask about a question. */
+    public static function followUps(): Repeater
+    {
+        return Repeater::make('follow_ups')->label('What do we still need to ask?')
+            ->helperText('You can save now and write the follow-up questions later.')
+            ->addActionLabel('Add another follow-up')
+            ->reorderable(false)
+            ->schema([
+                Hidden::make('id'),
+                Textarea::make('question')->hiddenLabel()->placeholder('e.g. Do you record leftover material?')->rows(1)->autosize()->maxLength(2000),
+            ]);
+    }
+
     /** A question with an answer has been asked. @return Collection<string, string> */
     private static function statuses(LeadQuestion $question): Collection
     {
         return collect(QuestionStatus::cases())
-            ->reject(fn (QuestionStatus $status) => $status === QuestionStatus::NotAsked && $question->answers->isNotEmpty())
+            ->reject(fn (QuestionStatus $status) => $status === QuestionStatus::NotAsked && $question->hasAnswer())
             ->mapWithKeys(fn (QuestionStatus $status) => [$status->value => $status->getLabel()]);
     }
 }

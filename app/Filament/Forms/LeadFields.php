@@ -9,6 +9,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
 
 /** Lead form fields shared by the edit page and the quick actions. */
 class LeadFields
@@ -64,21 +65,23 @@ class LeadFields
             static::requirement('current_tools', 'e.g. Excel for stock, bKash, a Facebook page'),
             static::requirement('problems', 'e.g. Memos get lost and the daily total is often wrong'),
             static::requirement('solution_needed', 'e.g. Shop software, or an AI assistant that answers Facebook messages'),
+            static::requirement('business_rules', 'e.g. Buys sheets by KG, sells by KG and SFT; 5% discount above 10,000'),
             TextInput::make('budget')->placeholder('e.g. 50,000–80,000')->maxLength(255),
             TextInput::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('e.g. Before Ramadan')->maxLength(255),
+            Section::make('Internal notes')->description('For your team only. Never sent to the client.')
+                ->compact()->collapsible()->columnSpanFull()
+                ->schema([
+                    static::requirement('technical_notes', 'e.g. The shop has slow internet and an old barcode printer'),
+                    static::requirement('observations', 'Who decides, what we suggest, anything to be careful about'),
+                ]),
         ];
     }
 
-    /** What we have to build. @return array<int, Component> */
-    public static function requirements(): array
+    /** To correct or clear the old text, which is still used in messages and proposals. @return array<int, Component> */
+    public static function legacyRequirements(): array
     {
         return [
-            static::requirement('required_features', 'e.g. Print invoices, track stock, see dues'),
-            static::requirement('business_rules', 'e.g. Waste = sheet size − sold size; 5% discount above 10,000'),
-            static::requirement('technical_notes', 'e.g. Must work offline, needs a barcode printer')
-                ->helperText('For your team only. Never sent to the client.'),
-            static::requirement('observations', 'Who decides, what we suggest, anything to be careful about')
-                ->helperText('For your team only. Never sent to the client.'),
+            static::requirement('required_features', ''),
         ];
     }
 

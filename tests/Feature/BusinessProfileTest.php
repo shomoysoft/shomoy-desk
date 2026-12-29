@@ -477,8 +477,11 @@ class BusinessProfileTest extends TestCase
         $lead = Lead::factory()->create();
 
         $this->tab(RequirementsRelationManager::class, $lead)
-            ->callAction(TestAction::make('create')->table(), data: ['title' => 'Automated invoicing', 'notes' => 'SECRET'])
+            ->callAction(TestAction::make('create')->table(), data: ['title' => 'Automated invoicing'])
+            ->assertHasNoFormErrors()
+            ->callAction(TestAction::make('edit')->table($lead->requirements()->sole()), data: ['notes' => 'SECRET'])
             ->assertHasNoFormErrors();
+        $this->assertSame('SECRET', $lead->requirements()->sole()->notes);
         $this->assertSame(LeadStage::New, $lead->refresh()->stage);
         $this->assertStringContainsString('• Automated invoicing', $lead->whatsappSummary());
         $this->assertStringNotContainsString('SECRET', $lead->whatsappSummary());

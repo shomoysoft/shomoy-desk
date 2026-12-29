@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Leads;
 use App\Enums\ActivityType;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
+use App\Enums\QuestionStatus;
+use App\Enums\RequirementStatus;
 use App\Filament\Actions\AssignAction;
 use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
@@ -23,7 +25,9 @@ use App\Filament\Resources\Shared\RequirementsRelationManager;
 use App\Filament\Resources\Shared\TasksRelationManager;
 use App\Models\Lead;
 use App\Models\Proposal;
+use App\Models\Requirement;
 use BackedEnum;
+use Closure;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
@@ -40,6 +44,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use UnitEnum;
 
@@ -99,7 +105,9 @@ class LeadResource extends Resource
                     Section::make('Business')->columns(2)->schema(LeadFields::business()),
                     Section::make('Primary contact')->description('One way to reach them is enough. Add other people under Contacts on the lead.')->columns(2)->schema(LeadFields::primaryContact()),
                     Section::make('Business understanding')->columns(2)->collapsible()->schema(LeadFields::understanding()),
-                    Section::make('Requirements summary')->collapsible()->schema(LeadFields::requirements()),
+                    Section::make('Earlier notes')->collapsible()->schema(LeadFields::legacyRequirements())
+                        ->description('Written before requirements had their own list, and still used in messages and proposals. Add new requirements on the Discovery tab.')
+                        ->visible(fn (?Lead $record) => filled($record?->getOriginal('required_features'))),
                 ])->columnSpan(2),
                 Section::make('Responsible')->schema([LeadFields::assignee()])->visible(fn () => auth()->user()->isAdmin()),
             ]);
@@ -193,26 +201,57 @@ class LeadResource extends Resource
             ->headerActions([LeadActions::updateBusiness()])
             ->columns(2)
             ->schema([
-                ...static::answers(array_diff(array_keys(Lead::REQUIREMENTS), Lead::SUMMARY, ['budget', 'deadline'])),
+                ...static::answers(array_diff(array_keys(Lead::REQUIREMENTS), Lead::LEGACY, Lead::TEAM_NOTES, ['budget', 'deadline'])),
                 TextEntry::make('budget')->placeholder('—'),
                 TextEntry::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('—'),
+                ...static::answers(Lead::TEAM_NOTES),
             ]);
     }
 
-    /** What to build and what is still unknown. Confirmed points and open questions come from the lists above it. */
+    /** What we found out so far. Everything here comes from the requirements, questions and business understanding above it. */
     private static function summary(): Section
     {
         return Section::make('Requirements summary')
+            ->description('Filled in automatically. Click a requirement to change it.')
             ->collapsible()
-            ->headerActions([LeadActions::updateRequirements()])
             ->schema([
-                ...static::answers(['required_features', 'business_rules']),
-                TextEntry::make('confirmed')->label('Confirmed requirements')->placeholder('Nothing confirmed yet')->bulleted()
-                    ->state(fn (Lead $record) => $record->requirements()->confirmed()->oldest('id')->pluck('title')->all()),
-                TextEntry::make('still_to_ask')->placeholder('No open questions')->bulleted()->color('warning')
-                    ->state(fn (Lead $record) => $record->openQuestionLines()),
-                ...static::answers(['technical_notes', 'observations']),
+                static::requirementTitles('confirmed', 'Confirmed requirements', fn (Builder $query) => $query->confirmed()),
+                static::requirementTitles('proposed', 'Proposed requirements', fn (Builder $query) => $query->where('status', RequirementStatus::New)),
+                static::requirementTitles('pending_clarification', 'Requirements pending clarification', fn (Builder $query) => $query->where('status', RequirementStatus::PendingClarification)),
+                TextEntry::make('requirement_categories')->label('Categories')->badge()->color('gray')
+                    ->state(fn (Lead $record) => static::categories($record))
+                    ->visible(fn (Lead $record) => static::categories($record) !== []),
+                // Named differently, because Business understanding shows the same field.
+                BusinessProfile::longText('summary_business_rules', Lead::REQUIREMENTS['business_rules'])
+                    ->state(fn (Lead $record) => $record->business_rules),
+                TextEntry::make('to_clarify')->label('Questions needing clarification')->placeholder('Nothing to clarify')->bulleted()->color('warning')
+                    ->state(fn (Lead $record) => $record->openQuestionLines(QuestionStatus::NeedsClarification)),
+                TextEntry::make('still_to_ask')->label('Unanswered questions')->placeholder('No unanswered questions')->bulleted()
+                    ->state(fn (Lead $record) => $record->openQuestionLines(QuestionStatus::NotAsked)),
+                BusinessProfile::longText('required_features', 'Earlier notes: features they asked for')
+                    ->helperText('Written before requirements had their own list. You can correct this text on the edit page of the lead.')
+                    ->visible(fn (Lead $record) => filled($record->required_features)),
             ]);
+    }
+
+    /** Titles that open the requirement they come from. */
+    private static function requirementTitles(string $name, string $label, Closure $filter): TextEntry
+    {
+        return TextEntry::make($name)->label($label)->placeholder('None yet')->bulleted()
+            ->state(fn (Lead $record) => $record->requirements()->tap($filter)->oldest('id')->get()->all())
+            ->formatStateUsing(fn (Requirement $state) => auth()->user()->can('update', $state)
+                ? new HtmlString(Blade::render(
+                    '<x-filament::link tag="button" color="gray" x-on:click="$dispatch(\'open-requirement\', { requirement: {{ $id }} })">{{ $title }}</x-filament::link>',
+                    ['id' => $state->id, 'title' => $state->title],
+                ))
+                : $state->title);
+    }
+
+    /** @return array<int, string> */
+    private static function categories(Lead $lead): array
+    {
+        return $lead->requirements()->where('status', '!=', RequirementStatus::Rejected)->whereNotNull('category')
+            ->distinct()->orderBy('category')->pluck('category')->all();
     }
 
     /** @param  array<int, string>  $fields @return array<int, TextEntry> */

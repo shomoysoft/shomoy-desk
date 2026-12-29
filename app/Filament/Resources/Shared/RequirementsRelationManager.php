@@ -37,6 +37,13 @@ class RequirementsRelationManager extends RelationManager
         return false;
     }
 
+    /** The summary of the lead links to the requirements. */
+    #[On('open-requirement')]
+    public function openRequirement(int $requirement): void
+    {
+        $this->mountAction('edit', context: ['table' => true, 'recordKey' => (string) $requirement]);
+    }
+
     public function form(Schema $schema): Schema
     {
         $requirement = $schema->getRecord();

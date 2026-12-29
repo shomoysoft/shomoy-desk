@@ -11,12 +11,14 @@ use App\Filament\Forms\QuestionFields;
 use App\Models\Lead;
 use App\Models\LeadQuestion;
 use App\Models\LeadQuestionAnswer;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Hidden;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -82,7 +84,7 @@ class QuestionsRelationManager extends RelationManager
         return $table
             ->modelLabel('question')
             ->recordTitle(fn (LeadQuestion $record) => Str::limit($record->text, 80))
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead.participants', 'answers.user', 'answers.interaction']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead.participants', 'answers.user', 'answers.interaction', 'followUps.user', 'followUps.interaction']))
             ->defaultSort(fn (Builder $query) => $query->orderBy('position')->orderBy('id'))
             // Moving questions while some are hidden would mix up the order.
             ->reorderable('position', fn () => $canUpdate() && $this->activeTab === 'all' && ! $this->isFiltered())
@@ -91,11 +93,16 @@ class QuestionsRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('text')->label('Question')->weight('bold')->wrap()->searchable()
                     ->description(fn (LeadQuestion $record) => $record->category->getLabel()),
-                // Hidden on phones, so the Answer button fits; tapping the question shows its answers.
+                // Hidden on phones, so the buttons fit; tapping the question shows its answers.
                 TextColumn::make('current_answer')->label('Answer')->visibleFrom('md')->wrap()->placeholder('—')
-                    ->state(fn (LeadQuestion $record) => ($answer = $record->answers->first()) ? Str::limit($answer->answer, 200) : null)
-                    ->description(fn (LeadQuestion $record) => $record->status === QuestionStatus::NeedsClarification ? "To clarify: {$record->clarification}" : null),
-                TextColumn::make('status')->badge(),
+                    ->state(fn (LeadQuestion $record) => ($answer = $record->answers->first()) ? Str::limit($answer->answer, 200)
+                        // Without a value the hint below it would not show.
+                        : ($record->status === QuestionStatus::NeedsClarification ? 'No answer yet' : null))
+                    ->description(fn (LeadQuestion $record) => $record->status === QuestionStatus::NeedsClarification ? static::clarificationHint($record) : null),
+                TextColumn::make('status')->badge()
+                    ->description(fn (LeadQuestion $record) => $record->status === QuestionStatus::NeedsClarification && ($open = $record->openFollowUps()->count())
+                        ? $open.' '.Str::plural('follow-up', $open).' open'
+                        : null),
                 TextColumn::make('answered')->label('Answered')->visibleFrom('md')->placeholder('—')->toggleable()
                     ->state(fn (LeadQuestion $record) => $record->answers->first()?->answered_at->format('d M Y'))
                     ->description(fn (LeadQuestion $record) => $record->answers->first()?->user?->name),
@@ -134,8 +141,10 @@ class QuestionsRelationManager extends RelationManager
             ->recordAction('view')
             ->recordActions([
                 $this->answerAction(),
+                $this->clarifyAction(),
+                $this->markAnsweredAction(),
                 ActionGroup::make([
-                    ViewAction::make()->label('Answers so far')->slideOver()->schema(fn () => static::details()),
+                    ViewAction::make()->label('Answers and follow-ups')->slideOver()->schema(fn () => static::details()),
                     $this->addRequirementAction(),
                     EditAction::make()->modalDescription('This changes the question for this lead only, not in the question bank.')
                         ->after(fn () => $this->dispatch('profile-updated')),
@@ -158,8 +167,8 @@ class QuestionsRelationManager extends RelationManager
                 $action->makeModalSubmitAction('saveAndNext', ['next' => true])->label('Save and next'),
             ])
             ->fillForm(fn (LeadQuestion $record) => [
-                'status' => $record->status === QuestionStatus::NotAsked ? QuestionStatus::Answered->value : $record->status->value,
-                'clarification' => $record->clarification,
+                'status' => $record->status === QuestionStatus::NotAsked ? null : $record->status->value,
+                'follow_ups' => [],
                 'answered_at' => now(),
             ])
             ->schema(fn (LeadQuestion $record) => QuestionFields::answer($record))
@@ -167,7 +176,8 @@ class QuestionsRelationManager extends RelationManager
                 $record->recordAnswer(
                     status: QuestionStatus::from($data['status']),
                     answer: $data['answer'] ?? null,
-                    clarification: $data['clarification'] ?? null,
+                    replies: $data['replies'] ?? [],
+                    followUps: array_column($data['follow_ups'] ?? [], 'question'),
                     notes: $data['notes'] ?? null,
                     at: filled($data['answered_at'] ?? null) ? Carbon::parse($data['answered_at']) : null,
                     activityId: $data['activity_id'] ?? null,
@@ -180,6 +190,67 @@ class QuestionsRelationManager extends RelationManager
                     Notification::make()->title('Answer saved')->success()->send();
                 }
             });
+    }
+
+    /** Also changes or removes follow-up questions that have no answer yet. */
+    private function clarifyAction(): Action
+    {
+        return Action::make('clarify')
+            ->authorize('update')
+            ->label(fn (LeadQuestion $record) => $record->status === QuestionStatus::NeedsClarification ? 'Follow-ups' : 'Needs clarification')
+            ->icon(Heroicon::OutlinedQuestionMarkCircle)
+            ->color('warning')
+            ->labeledFrom('md')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalHeading(fn (LeadQuestion $record) => $record->text)
+            ->modalDescription(fn (LeadQuestion $record) => ($answer = $record->answers->first()) ? "Original answer: {$answer->answer}" : 'No answer yet.')
+            ->modalSubmitActionLabel('Save as needs clarification')
+            ->fillForm(function (LeadQuestion $record): array {
+                $open = $record->openFollowUps();
+
+                return [
+                    'shown' => $open->modelKeys(),
+                    'follow_ups' => $open->map(fn (LeadQuestionAnswer $followUp) => ['id' => $followUp->id, 'question' => $followUp->clarification])->all()
+                        ?: [['id' => null, 'question' => null]],
+                ];
+            })
+            ->schema([Hidden::make('shown'), QuestionFields::followUps()])
+            ->action(function (LeadQuestion $record, array $data): void {
+                $record->requestClarification($data['follow_ups'] ?? [], $data['shown'] ?? []);
+                $this->dispatch('profile-updated');
+
+                Notification::make()->title('Marked as needs clarification')->success()->send();
+            });
+    }
+
+    private function markAnsweredAction(): Action
+    {
+        return Action::make('markAnswered')
+            ->authorize('update')
+            ->label('Mark answered')
+            ->icon(Heroicon::OutlinedCheckCircle)
+            ->color('success')
+            ->labeledFrom('md')
+            ->visible(fn (LeadQuestion $record) => $record->status === QuestionStatus::NeedsClarification && $record->hasAnswer())
+            ->requiresConfirmation()
+            ->modalDescription(fn (LeadQuestion $record) => ($open = $record->openFollowUps()->count())
+                ? "{$open} ".Str::plural('follow-up', $open).' without an answer will stay in the history. Do we know enough?'
+                : 'Do we know enough? All answers stay in the history.')
+            ->action(function (LeadQuestion $record): void {
+                $record->recordAnswer(QuestionStatus::Answered);
+                $this->dispatch('profile-updated');
+
+                Notification::make()->title('Marked as answered')->success()->send();
+            });
+    }
+
+    private static function clarificationHint(LeadQuestion $question): string
+    {
+        return match (true) {
+            $question->openFollowUps()->isNotEmpty() => 'To clarify: '.$question->openFollowUps()->implode('clarification', '; '),
+            $question->followUps->isNotEmpty() => 'All follow-ups are answered. Mark it as answered if we know enough.',
+            default => 'Write down what we still need to ask.',
+        };
     }
 
     /** Turns what the lead answered into a requirement that remembers the question. */
@@ -195,12 +266,14 @@ class QuestionsRelationManager extends RelationManager
                 'description' => $record->answers->first()->answer,
                 'priority' => Priority::Medium->value,
                 'status' => RequirementStatus::New->value,
-                'activity_id' => $record->answers->first()->activity_id,
-                'lead_question_id' => $record->id,
             ])
             ->schema(fn () => [Grid::make(2)->schema(BusinessFields::requirement($this->ownerRecord))])
-            ->action(function (array $data): void {
-                $this->ownerRecord->requirements()->create($data);
+            ->action(function (LeadQuestion $record, array $data): void {
+                $this->ownerRecord->requirements()->create([
+                    ...$data,
+                    'activity_id' => $record->answers->first()->activity_id,
+                    'lead_question_id' => $record->id,
+                ]);
                 $this->dispatch('profile-updated');
 
                 Notification::make()->title('Requirement added')->success()->send();
@@ -239,20 +312,35 @@ class QuestionsRelationManager extends RelationManager
             $text('text')->label('Question')->weight('bold'),
             $text('purpose')->label('Why we ask')->visible(fn (LeadQuestion $record) => filled($record->purpose)),
             TextEntry::make('status')->badge(),
-            $text('clarification')->label('Still to ask')->color('warning')
-                ->visible(fn (LeadQuestion $record) => $record->status === QuestionStatus::NeedsClarification),
-            RepeatableEntry::make('answers')->label('Answers, newest first')->placeholder('No answer yet')->columns(2)->schema([
-                $text('clarification')->label('We asked again')->visible(fn (LeadQuestionAnswer $record) => filled($record->clarification)),
-                $text('answer')->hiddenLabel(),
-                $text('notes')->label('Internal notes')->visible(fn (LeadQuestionAnswer $record) => filled($record->notes)),
-                TextEntry::make('answered_at')->hiddenLabel()->dateTime('d M Y, h:i A')->color('gray'),
-                TextEntry::make('user.name')->hiddenLabel()->prefix('By ')->placeholder('System')->color('gray'),
-                TextEntry::make('interaction_title')->label('Related interaction')->columnSpanFull()
-                    ->state(fn (LeadQuestionAnswer $record) => $record->interaction
-                        ? $record->interaction->happened_at->format('d M Y').' · '.$record->interaction->title()
-                        : null)
-                    ->visible(fn (LeadQuestionAnswer $record) => (bool) $record->interaction),
-            ]),
+            RepeatableEntry::make('answers')->label(fn (LeadQuestion $record) => $record->answers->count() > 1 ? 'Original answer and corrections, newest first' : 'Original answer')
+                ->placeholder('No answer yet')->columns(2)->schema([
+                    $text('answer')->hiddenLabel(),
+                    ...static::answerDetails($text),
+                ]),
+            RepeatableEntry::make('followUps')->label('Follow-up questions')->columns(2)
+                ->visible(fn (LeadQuestion $record) => $record->followUps->isNotEmpty())
+                ->schema([
+                    $text('clarification')->hiddenLabel()->weight('bold'),
+                    $text('answer')->hiddenLabel()->placeholder('Not answered yet'),
+                    ...static::answerDetails($text),
+                ]),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    private static function answerDetails(Closure $text): array
+    {
+        return [
+            $text('notes')->label('Internal notes')->visible(fn (LeadQuestionAnswer $record) => filled($record->notes)),
+            TextEntry::make('answered_at')->hiddenLabel()->dateTime('d M Y, h:i A')->color('gray')
+                ->visible(fn (LeadQuestionAnswer $record) => (bool) $record->answered_at),
+            TextEntry::make('user.name')->hiddenLabel()->placeholder('System')->color('gray')
+                ->prefix(fn (LeadQuestionAnswer $record) => $record->answered_at ? 'By ' : 'Asked by '),
+            TextEntry::make('interaction_title')->label('Related interaction')->columnSpanFull()
+                ->state(fn (LeadQuestionAnswer $record) => $record->interaction
+                    ? $record->interaction->happened_at->format('d M Y').' · '.$record->interaction->title()
+                    : null)
+                ->visible(fn (LeadQuestionAnswer $record) => (bool) $record->interaction),
         ];
     }
 }

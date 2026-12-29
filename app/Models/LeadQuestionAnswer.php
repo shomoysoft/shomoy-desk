@@ -6,7 +6,11 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** One answer to a prepared question. Answers are added, never changed, so we can see what was said before. */
+/**
+ * One answer to a prepared question. Answers are added, never changed, so we can see what was said before.
+ *
+ * With a clarification it is a follow-up question, which waits for its answer until we get one.
+ */
 #[Fillable(['activity_id', 'user_id', 'clarification', 'answer', 'notes', 'answered_at'])]
 class LeadQuestionAnswer extends Model
 {
@@ -33,6 +37,7 @@ class LeadQuestionAnswer extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** Whoever asked the follow-up question, and then whoever wrote down the answer. */
     protected static function booted(): void
     {
         static::creating(fn (LeadQuestionAnswer $answer) => $answer->user_id ??= auth()->id());

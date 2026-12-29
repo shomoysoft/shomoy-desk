@@ -16,7 +16,7 @@ enum QuestionStatus: string implements HasColor, HasLabel
     public function getLabel(): string
     {
         return match ($this) {
-            self::NotAsked => 'Not Asked',
+            self::NotAsked => 'Unanswered',
             self::Answered => 'Answered',
             self::NeedsClarification => 'Needs Clarification',
             self::NotApplicable => 'Not Applicable',

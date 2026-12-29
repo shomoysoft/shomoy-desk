@@ -14,7 +14,6 @@ use App\Models\Lead;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\LeadConverter;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -36,26 +35,17 @@ class LeadActions
 {
     public static function updateBusiness(): Action
     {
-        return static::updateAnswers('updateBusiness', 'Update business', LeadFields::understanding(...), array_diff(array_keys(Lead::REQUIREMENTS), Lead::SUMMARY));
-    }
+        $fields = array_values(array_diff(array_keys(Lead::REQUIREMENTS), Lead::LEGACY));
 
-    public static function updateRequirements(): Action
-    {
-        return static::updateAnswers('updateRequirements', 'Update summary', LeadFields::requirements(...), Lead::SUMMARY);
-    }
-
-    /** @param  array<int, string>  $fields */
-    private static function updateAnswers(string $name, string $label, Closure $schema, array $fields): Action
-    {
-        return Action::make($name)
+        return Action::make('updateBusiness')
             ->authorize('update')
-            ->label($label)
+            ->label('Update business')
             ->icon(Heroicon::OutlinedPencilSquare)
             ->slideOver()
             ->modalWidth(Width::TwoExtraLarge)
             ->modalSubmitActionLabel('Save')
             ->fillForm(fn (Lead $record) => $record->only($fields))
-            ->schema(fn () => [Grid::make(2)->schema($schema())])
+            ->schema(fn () => [Grid::make(2)->schema(LeadFields::understanding())])
             ->action(function (Lead $record, array $data) use ($fields): void {
                 $record->update(Arr::only($data, $fields));
 

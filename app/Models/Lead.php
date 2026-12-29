@@ -7,6 +7,7 @@ use App\Enums\DocumentCategory;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Enums\ProjectStatus;
+use App\Enums\QuestionStatus;
 use App\Enums\RequirementStatus;
 use App\Enums\TaskStatus;
 use App\Models\Concerns\IsBusiness;
@@ -53,11 +54,14 @@ class Lead extends Model
         'observations' => 'Our observations and recommendations',
     ];
 
-    /** The part of REQUIREMENTS that describes what to build; the rest describes the business. */
-    public const SUMMARY = ['required_features', 'business_rules', 'technical_notes', 'observations'];
+    /** The part of REQUIREMENTS that is only for our team. */
+    public const TEAM_NOTES = ['technical_notes', 'observations'];
+
+    /** Typed as text before requirements had their own list. Only leads that already have it still show it. */
+    public const LEGACY = ['required_features'];
 
     /** Answers that are for us only and never go into a message to the lead. */
-    private const INTERNAL = ['budget', 'technical_notes', 'observations'];
+    private const INTERNAL = ['budget', ...self::TEAM_NOTES];
 
     /** Suggestions for the "interest" field; any free text is allowed. */
     public const SERVICES = [
@@ -380,11 +384,16 @@ class Lead extends Model
         });
     }
 
-    /** What we still have to ask, one line per question. @return array<int, string> */
-    public function openQuestionLines(): array
+    /** What we still have to ask, one line per question with its open follow-ups. @return array<int, string> */
+    public function openQuestionLines(?QuestionStatus $status = null): array
     {
-        return $this->questions()->open()->get()
-            ->map(fn (LeadQuestion $question) => $question->text.($question->clarification ? " ({$question->clarification})" : ''))
+        return $this->questions()->open()->with('followUps')
+            ->when($status, fn (Builder $query) => $query->where('status', $status))->get()
+            ->map(function (LeadQuestion $question) {
+                $followUps = $question->openFollowUps()->implode('clarification', '; ');
+
+                return $question->text.($followUps ? " ({$followUps})" : '');
+            })
             ->all();
     }
 

@@ -182,23 +182,48 @@ class BusinessFields
             ->visible(fn (Get $get) => in_array($get('status'), [TaskStatus::Completed, TaskStatus::Completed->value], true));
     }
 
-    /** @return array<int, Component> */
+    /**
+     * With a lead, adding one stays short and the rest is under More details when editing.
+     *
+     * @return array<int, Component>
+     */
     public static function requirement(Lead|Client $business, ?Requirement $requirement = null): array
     {
-        return [
-            TextInput::make('title')->placeholder('e.g. Sells in both KG and square feet')->required()->maxLength(255)->columnSpanFull(),
-            Textarea::make('description')->rows(3)->maxLength(10000)->columnSpanFull(),
+        $isLead = $business instanceof Lead;
+        $isQuick = $isLead && ! $requirement;
+        $details = [
             TextInput::make('category')->datalist(Requirement::CATEGORIES)->maxLength(255),
-            static::priority(),
-            Select::make('status')->options(RequirementStatus::class)->default(RequirementStatus::New)->required()->native(false),
             static::contactPerson($business, $requirement?->contact_id)->label('Told by'),
             static::interactionSelect($business)->label('Source interaction')->columnSpanFull(),
-            ...($business instanceof Lead ? [
+            ...($isLead ? [
                 Select::make('lead_question_id')->label('From question')->searchable()->columnSpanFull()
                     ->options(fn () => $business->questions()->pluck('text', 'id')),
             ] : []),
             Textarea::make('notes')->label('Internal notes')->rows(2)->maxLength(10000)->columnSpanFull(),
         ];
+
+        return [
+            TextInput::make('title')->label('What should the software do?')->placeholder('e.g. Track remaining sheet material after cutting')
+                ->validationAttribute('title')->required()->maxLength(255)->columnSpanFull(),
+            Textarea::make('description')->rows(3)->maxLength(10000)->columnSpanFull(),
+            static::priority()->when($isQuick, fn (Select $field) => $field->options(
+                static::labels([Priority::Low, Priority::Medium, Priority::High]),
+            )->default(Priority::Medium->value)),
+            Select::make('status')->required()->native(false)
+                ->options($isQuick ? static::labels(RequirementStatus::discovery()) : RequirementStatus::class)
+                ->default(RequirementStatus::New->value),
+            ...match (true) {
+                $isQuick => [],
+                $isLead => [Section::make('More details')->compact()->collapsible()->collapsed()->columns(2)->columnSpanFull()->schema($details)],
+                default => $details,
+            },
+        ];
+    }
+
+    /** @param  array<int, Priority|RequirementStatus>  $cases @return array<string, string> */
+    private static function labels(array $cases): array
+    {
+        return collect($cases)->mapWithKeys(fn (Priority|RequirementStatus $case) => [$case->value => $case->getLabel()])->all();
     }
 
     public static function type(ActivityType|string|null $type): ?ActivityType
