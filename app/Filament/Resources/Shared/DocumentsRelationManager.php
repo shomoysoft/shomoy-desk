@@ -100,7 +100,7 @@ class DocumentsRelationManager extends RelationManager
                     ->url(fn (Document $record) => $record->viewUrl(), shouldOpenInNewTab: true),
                 TextColumn::make('category')->badge(),
                 TextColumn::make('project.code')->label('Project')->placeholder('—')->visible($showOwner)
-                    ->description(fn (Document $record) => $record->client?->company_name),
+                    ->description(fn (Document $record) => $record->client?->company_name ?? ($record->lead ? "Lead: {$record->lead->label()}" : null)),
                 TextColumn::make('size')->formatStateUsing(fn (Document $record) => $record->humanSize())->toggleable(),
                 TextColumn::make('uploader.name')->label('By')->placeholder('System')->toggleable(),
                 TextColumn::make('created_at')->label('Added')->since()->sortable()

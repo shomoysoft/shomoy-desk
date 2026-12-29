@@ -90,6 +90,7 @@ class ProposalResource extends Resource
                             Textarea::make('introduction')->rows(3)->columnSpanFull()
                                 ->placeholder('A short paragraph about the client\'s need and how Shomoysoft will solve it.'),
                             Textarea::make('scope')->label('Scope of work / features')->rows(6)->columnSpanFull()
+                                ->default(fn () => Project::find(request()->integer('project_id'))?->lead?->required_features)
                                 ->placeholder("• Responsive website\n• Admin panel\n• Booking management\n• …"),
                         ]),
 

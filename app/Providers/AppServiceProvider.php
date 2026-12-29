@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Document;
+use App\Models\DocumentRequest;
+use App\Models\Lead;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Project;
@@ -30,7 +32,7 @@ class AppServiceProvider extends ServiceProvider
             'payment' => Payment::class,
         ]);
 
-        foreach ([Client::class, Project::class, Proposal::class, PaymentRequest::class, Payment::class, Document::class, Activity::class] as $model) {
+        foreach ([Client::class, Project::class, Proposal::class, PaymentRequest::class, Payment::class, Document::class, Activity::class, Lead::class, DocumentRequest::class] as $model) {
             Gate::policy($model, RecordPolicy::class);
         }
     }

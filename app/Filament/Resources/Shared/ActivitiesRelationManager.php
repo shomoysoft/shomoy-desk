@@ -17,7 +17,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-/** Timeline of everything that happened on a project / client, newest first. */
+/** Timeline of everything that happened on a project / client / lead, newest first. */
 class ActivitiesRelationManager extends RelationManager
 {
     protected static string $relationship = 'activities';
@@ -60,7 +60,7 @@ class ActivitiesRelationManager extends RelationManager
                 CreateAction::make()->label('Add note')->icon(Heroicon::OutlinedPencilSquare)->modalHeading('Add to timeline'),
             ])
             ->recordActions([
-                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => in_array($record->type, [ActivityType::Note, ActivityType::Meeting, ActivityType::Call], true)),
+                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => array_key_exists($record->type->value, ActivityType::manual())),
             ])
             ->paginated([10, 25, 50]);
     }

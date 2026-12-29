@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'code', 'client_id', 'name', 'type', 'status', 'start_date', 'expected_delivery_date', 'completed_date',
@@ -43,6 +44,12 @@ class Project extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
+    }
+
+    /** The lead this project was converted from, if any. */
+    public function lead(): HasOne
+    {
+        return $this->hasOne(Lead::class);
     }
 
     public function assignee(): BelongsTo
@@ -138,6 +145,8 @@ class Project extends Model
                     ActivityType::Status,
                     project: $project,
                 );
+
+                $project->lead?->followProjectStatus($project->status);
             }
 
             if ($project->wasChanged('total_value')) {

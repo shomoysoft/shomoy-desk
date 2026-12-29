@@ -2,10 +2,13 @@
 
 namespace Database\Seeders;
 
+use App\Enums\ActivityType;
+use App\Enums\LeadSource;
 use App\Enums\PaymentMethod;
 use App\Enums\ProjectStatus;
 use App\Enums\ProposalStatus;
 use App\Models\Client;
+use App\Models\Lead;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Project;
@@ -85,5 +88,33 @@ class DemoSeeder extends Seeder
             'issue_date' => now(),
             'due_date' => now()->addWeeks(4),
         ]);
+
+        Lead::create([
+            'name' => 'Mr. Hasan',
+            'phone' => '01800000000',
+            'source' => LeadSource::Facebook,
+            'interest' => 'Inventory software',
+            'next_follow_up_date' => today(),
+        ]);
+
+        Lead::create([
+            'name' => 'Ms. Sultana',
+            'phone' => '01900000000',
+            'source' => LeadSource::Referral,
+            'interest' => 'AI Automation',
+        ])->logContact(
+            ActivityType::Call,
+            'Runs two clothing shops and writes every sale in a khata.',
+            today()->addDays(2),
+            [
+                'business_name' => 'Sultana Fashion',
+                'business_type' => 'Clothing shop',
+                'branches' => '2',
+                'current_process' => 'paper',
+                'problems' => 'Stock does not match between shops, and dues are forgotten.',
+                'required_features' => "• Stock per branch\n• Sales and due tracking\n• Daily sales report",
+            ],
+            ['Cash memo', 'Stock register'],
+        );
     }
 }

@@ -1,0 +1,37 @@
+<?php
+
+namespace Database\Factories;
+
+use App\Enums\LeadSource;
+use App\Enums\LeadStage;
+use App\Models\Lead;
+use Illuminate\Database\Eloquent\Factories\Factory;
+
+/** @extends Factory<Lead> */
+class LeadFactory extends Factory
+{
+    public function definition(): array
+    {
+        return [
+            'name' => fake()->name(),
+            'phone' => '01'.fake()->numerify('#########'),
+            'source' => LeadSource::Facebook,
+            'interest' => 'Management System',
+            'stage' => LeadStage::New,
+            'next_follow_up_date' => today(),
+        ];
+    }
+
+    public function withRequirements(): static
+    {
+        return $this->state(fn () => [
+            'stage' => LeadStage::RequirementsCollected,
+            'business_name' => fake()->company(),
+            'business_type' => 'Wholesale shop',
+            'current_process' => 'paper',
+            'problems' => 'Due amounts are hard to track',
+            'required_features' => 'Stock, sales and due tracking',
+            'budget' => '50,000',
+        ]);
+    }
+}

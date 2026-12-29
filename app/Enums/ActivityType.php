@@ -12,6 +12,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     case Note = 'note';
     case Meeting = 'meeting';
     case Call = 'call';
+    case WhatsApp = 'whatsapp';
     case Status = 'status';
     case Proposal = 'proposal';
     case Invoice = 'invoice';
@@ -25,6 +26,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::Note => 'Note',
             self::Meeting => 'Meeting',
             self::Call => 'Call',
+            self::WhatsApp => 'WhatsApp',
             self::Status => 'Status Change',
             self::Proposal => 'Proposal',
             self::Invoice => 'Payment Request',
@@ -51,6 +53,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::Note => Heroicon::OutlinedPencilSquare,
             self::Meeting => Heroicon::OutlinedUserGroup,
             self::Call => Heroicon::OutlinedPhone,
+            self::WhatsApp => Heroicon::OutlinedChatBubbleLeftRight,
             self::Status => Heroicon::OutlinedCheckCircle,
             self::Proposal => Heroicon::OutlinedDocumentText,
             self::Invoice => Heroicon::OutlinedReceiptPercent,
@@ -60,10 +63,16 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
         };
     }
 
+    /** Types where we actually talked to the client or lead. */
+    public static function contacts(): array
+    {
+        return [self::Call, self::WhatsApp, self::Meeting];
+    }
+
     /** Types a user can log by hand. */
     public static function manual(): array
     {
-        return collect([self::Note, self::Meeting, self::Call])
+        return collect([self::Note, ...self::contacts()])
             ->mapWithKeys(fn (self $type) => [$type->value => $type->getLabel()])
             ->all();
     }

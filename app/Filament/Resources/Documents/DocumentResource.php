@@ -46,7 +46,7 @@ class DocumentResource extends Resource
                     ->searchable()
                     ->preload()
                     ->helperText('Filled from the project automatically.')
-                    ->required(fn (Get $get) => blank($get('project_id'))),
+                    ->required(fn (Get $get, ?Document $record) => blank($get('project_id')) && ! $record?->lead_id),
                 ...DocumentsRelationManager::uploadFields('uploads/'.now()->format('Y')),
             ]);
     }
@@ -54,7 +54,7 @@ class DocumentResource extends Resource
     public static function table(Table $table): Table
     {
         return DocumentsRelationManager::configureTable($table, showOwner: true)
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['project', 'client', 'uploader']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['project', 'client', 'lead', 'uploader']))
             ->filters([
                 SelectFilter::make('category')->options(DocumentCategory::class),
                 SelectFilter::make('project_id')->label('Project')->relationship('project', 'name')->searchable()->preload(),
