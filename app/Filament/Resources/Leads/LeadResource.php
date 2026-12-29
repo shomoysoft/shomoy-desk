@@ -212,7 +212,7 @@ class LeadResource extends Resource
     private static function summary(): Section
     {
         return Section::make('Requirements summary')
-            ->description('Filled in automatically. Click a requirement to change it.')
+            ->description('A read-only overview of the requirements and questions above. To add something, use the Requirements list.')
             ->collapsible()
             ->schema([
                 static::requirementTitles('confirmed', 'Confirmed requirements', fn (Builder $query) => $query->confirmed()),
@@ -241,7 +241,7 @@ class LeadResource extends Resource
             ->state(fn (Lead $record) => $record->requirements()->tap($filter)->oldest('id')->get()->all())
             ->formatStateUsing(fn (Requirement $state) => auth()->user()->can('update', $state)
                 ? new HtmlString(Blade::render(
-                    '<x-filament::link tag="button" color="gray" x-on:click="$dispatch(\'open-requirement\', { requirement: {{ $id }} })">{{ $title }}</x-filament::link>',
+                    '<x-filament::link tag="button" icon="heroicon-m-pencil-square" icon-position="after" tooltip="Edit requirement" x-on:click="$dispatch(\'open-requirement\', { requirement: {{ $id }} })">{{ $title }}</x-filament::link>',
                     ['id' => $state->id, 'title' => $state->title],
                 ))
                 : $state->title);
