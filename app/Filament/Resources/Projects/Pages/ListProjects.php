@@ -9,6 +9,7 @@ use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 
 class ListProjects extends ListRecords
 {
@@ -23,7 +24,7 @@ class ListProjects extends ListRecords
     {
         $pipeline = [ProjectStatus::Lead, ProjectStatus::ProposalSent];
 
-        return [
+        $tabs = [
             'all' => Tab::make('All'),
             'active' => Tab::make('Active')
                 ->badge(Project::whereIn('status', ProjectStatus::active())->count())
@@ -40,6 +41,8 @@ class ListProjects extends ListRecords
             'cancelled' => Tab::make('Cancelled')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', ProjectStatus::Cancelled)),
         ];
+
+        return auth()->user()->canSeeMoney() ? $tabs : Arr::except($tabs, 'unpaid');
     }
 
     public function getDefaultActiveTab(): string|int|null

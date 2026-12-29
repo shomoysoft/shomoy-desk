@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ActivityType;
 use App\Enums\DocumentCategory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -50,6 +51,22 @@ class Document extends Model
     public function documentable(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    /**
+     * Leaves out proposals, payment requests and receipts the user has no access to, and files of other people's leads.
+     *
+     * @param  Builder<Document>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        $query->whereNotIn('category', collect(DocumentCategory::cases())
+            ->filter(fn (DocumentCategory $category) => $category->section() && ! $user->hasPermission($category->section())));
+
+        if (! $user->isAdmin()) {
+            $query->where(fn (Builder $q) => $q->whereNull('lead_id')->orWhereNotNull('client_id')
+                ->orWhereHas('lead', fn (Builder $lead) => $lead->visibleTo($user)));
+        }
     }
 
     public function isGenerated(): bool

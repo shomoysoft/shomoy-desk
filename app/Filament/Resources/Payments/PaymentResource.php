@@ -113,7 +113,7 @@ class PaymentResource extends Resource
                     ->description(fn (Payment $record) => $record->paid_at->format('d M Y')),
                 TextColumn::make('project.name')->label('Project')->searchable(['name', 'code'])->wrap()
                     ->description(fn (Payment $record) => $record->project->client->company_name)
-                    ->url(fn (Payment $record) => ProjectResource::getUrl('view', ['record' => $record->project_id]))
+                    ->url(fn (Payment $record) => ProjectResource::canAccess() ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                     ->hidden($inRelationManager),
                 TextColumn::make('paymentRequest.number')->label('For')->placeholder('General')
                     ->description(fn (Payment $record) => $record->paymentRequest?->stage),

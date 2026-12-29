@@ -17,10 +17,15 @@ class LeadStats extends StatsOverviewWidget
 
     protected int|array|null $columns = ['default' => 2, 'md' => 4];
 
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->can('viewAny', Lead::class);
+    }
+
     protected function getStats(): array
     {
-        $counts = Lead::query()->toBase()->selectRaw('stage, COUNT(*) as total')->groupBy('stage')->pluck('total', 'stage');
-        $due = Lead::query()->dueForFollowUp()->count();
+        $counts = LeadResource::getEloquentQuery()->toBase()->selectRaw('stage, COUNT(*) as total')->groupBy('stage')->pluck('total', 'stage');
+        $due = LeadResource::getEloquentQuery()->dueForFollowUp()->count();
 
         $status = fn (string $label, LeadStage $stage) => Stat::make($label, $counts[$stage->value] ?? 0)
             ->url(LeadResource::getUrl('index', ['tab' => 'all', 'filters' => ['stage' => ['values' => [$stage->value]]]]));
@@ -33,7 +38,7 @@ class LeadStats extends StatsOverviewWidget
             $status('Proposals sent', LeadStage::ProposalSent),
             $status('Won clients', LeadStage::Won),
             $status('Lost leads', LeadStage::Lost),
-            Stat::make('Upcoming follow-ups', Lead::query()->upcomingFollowUp()->count())
+            Stat::make('Upcoming follow-ups', LeadResource::getEloquentQuery()->upcomingFollowUp()->count())
                 ->description($due ? "{$due} due today or overdue" : 'Nothing due today')
                 ->color($due ? 'danger' : 'gray')
                 ->url(LeadResource::getUrl('index', ['tab' => $due ? 'today' : 'upcoming'])),

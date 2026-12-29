@@ -20,6 +20,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /** Documents of a project or a client: generated PDFs and uploaded files. */
@@ -34,7 +35,7 @@ class DocumentsRelationManager extends RelationManager
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
     {
-        return (string) $ownerRecord->documents()->count() ?: null;
+        return (string) $ownerRecord->documents()->visibleTo(auth()->user())->count() ?: null;
     }
 
     public function form(Schema $schema): Schema
@@ -91,6 +92,7 @@ class DocumentsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('title')
+            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with('lead'))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('title')

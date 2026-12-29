@@ -16,6 +16,11 @@ class RecentProjects extends TableWidget
 
     protected static ?string $heading = 'Recent projects';
 
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->can('viewAny', Project::class);
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -26,7 +31,8 @@ class RecentProjects extends TableWidget
                 TextColumn::make('name')->label('Project')->weight('bold')->wrap()
                     ->description(fn (Project $record) => "{$record->code} · {$record->client->company_name}"),
                 TextColumn::make('status')->badge(),
-                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳'),
+                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳')
+                    ->visible(fn () => auth()->user()->canSeeMoney()),
             ])
             ->recordUrl(fn (Project $record) => ProjectResource::getUrl('view', ['record' => $record]));
     }

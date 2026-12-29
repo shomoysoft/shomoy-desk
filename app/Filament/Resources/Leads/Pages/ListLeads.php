@@ -32,16 +32,20 @@ class ListLeads extends ListRecords
             'open' => Tab::make('Open')
                 ->modifyQueryUsing(fn (Builder $query) => $query->open()),
             'today' => Tab::make('Today and overdue')
-                ->badge(Lead::query()->dueForFollowUp()->count() ?: null)
+                ->badge(LeadResource::getEloquentQuery()->dueForFollowUp()->count() ?: null)
                 ->badgeColor('danger')
                 ->modifyQueryUsing(fn (Builder $query) => $query->dueForFollowUp()),
             'upcoming' => Tab::make('Upcoming')
                 ->modifyQueryUsing(fn (Builder $query) => $query->upcomingFollowUp()),
             'unplanned' => Tab::make('No follow-up date')
-                ->badge(Lead::query()->open()->whereNull('next_follow_up_date')->count() ?: null)
+                ->badge(LeadResource::getEloquentQuery()->open()->whereNull('next_follow_up_date')->count() ?: null)
                 ->modifyQueryUsing(fn (Builder $query) => $query->open()->whereNull('next_follow_up_date')),
             'papers' => Tab::make('Waiting for papers')
                 ->modifyQueryUsing(fn (Builder $query) => $query->open()->whereHas('documentRequests', fn (Builder $q) => $q->pending())),
+            // Employees cannot see these, so an admin has to give them to someone.
+            ...(auth()->user()->isAdmin() ? ['unassigned' => Tab::make('Not assigned')
+                ->badge(Lead::query()->open()->whereNull('assigned_to')->count() ?: null)
+                ->modifyQueryUsing(fn (Builder $query) => $query->open()->whereNull('assigned_to'))] : []),
             'won' => Tab::make('Won')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('stage', LeadStage::Won)),
             'lost' => Tab::make('Lost')

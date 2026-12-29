@@ -15,6 +15,7 @@ use App\Filament\Resources\Shared\ActivitiesRelationManager;
 use App\Filament\Resources\Shared\DocumentsRelationManager;
 use App\Models\Project;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
@@ -89,6 +90,7 @@ class ProjectResource extends Resource
                                 ->required()
                                 ->default(fn () => request()->integer('client_id') ?: null)
                                 ->createOptionForm(ClientResource::formFields())
+                                ->createOptionAction(fn (Action $action) => $action->authorize(fn () => ClientResource::canCreate()))
                                 ->createOptionModalHeading('New client')
                                 ->columnSpanFull(),
                             TextInput::make('name')
@@ -98,7 +100,8 @@ class ProjectResource extends Resource
                                 ->placeholder('e.g. Travel Agency Website & Management System')
                                 ->columnSpanFull(),
                             TextInput::make('type')->datalist(Project::TYPES)->placeholder('Website, Software…')->maxLength(255),
-                            TextInput::make('total_value')->label('Total project value')->numeric()->prefix('৳')->minValue(0)->default(0)->required(),
+                            TextInput::make('total_value')->label('Total project value')->numeric()->prefix('৳')->minValue(0)->default(0)->required()
+                                ->visible(fn () => auth()->user()->canSeeMoney()),
                             Textarea::make('description')->rows(3)->columnSpanFull()->placeholder('Short summary of the scope'),
                         ]),
                     Section::make('Internal notes')
@@ -139,9 +142,10 @@ class ProjectResource extends Resource
                         TextEntry::make('status')->badge(),
                         TextEntry::make('type')->placeholder('—'),
                         TextEntry::make('client.company_name')->label('Client')
-                            ->url(fn (Project $record) => ClientResource::getUrl('view', ['record' => $record->client_id]))
+                            ->url(fn (Project $record) => ClientResource::canAccess() ? ClientResource::getUrl('view', ['record' => $record->client_id]) : null)
                             ->color('primary'),
                         TextEntry::make('client.contact_person')->label('Contact person')->placeholder('—')
+                            ->visible(fn () => ClientResource::canAccess())
                             ->helperText(fn (Project $record) => $record->client->phone),
                         TextEntry::make('assignee.name')->label('Assigned to')->placeholder('—')
                             ->helperText(fn (Project $record) => $record->team),
@@ -154,6 +158,7 @@ class ProjectResource extends Resource
                             ->visible(fn (Project $record) => filled($record->notes)),
                     ]),
                 Section::make('Finance')
+                    ->visible(fn () => auth()->user()->canSeeMoney())
                     ->icon(Heroicon::OutlinedBanknotes)
                     ->schema([
                         TextEntry::make('total_value')->label('Total project value')->size('lg')->weight('bold')
@@ -192,11 +197,14 @@ class ProjectResource extends Resource
                     ->description(fn (Project $record) => $record->client->company_name),
                 TextColumn::make('client.company_name')->label('Client')->searchable()->hidden(),
                 TextColumn::make('status')->badge()->sortable(),
-                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳')->sortable()
+                TextColumn::make('total_value')->visible(fn () => auth()->user()->canSeeMoney())
+                    ->label('Value')->numeric(0)->prefix('৳')->sortable()
                     ->summarize(Sum::make()->label('')->numeric(0)->prefix('৳')),
-                TextColumn::make('amount_received')->label('Received')->numeric(0)->prefix('৳')->sortable()->color('success')
+                TextColumn::make('amount_received')->visible(fn () => auth()->user()->canSeeMoney())
+                    ->label('Received')->numeric(0)->prefix('৳')->sortable()->color('success')
                     ->summarize(Sum::make()->label('')->numeric(0)->prefix('৳')),
                 TextColumn::make('outstanding')
+                    ->visible(fn () => auth()->user()->canSeeMoney())
                     ->state(fn (Project $record) => $record->outstanding())
                     ->numeric(0)->prefix('৳')
                     ->color(fn ($state) => $state > 0 ? 'danger' : 'gray'),

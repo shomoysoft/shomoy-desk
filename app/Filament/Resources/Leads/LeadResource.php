@@ -16,8 +16,8 @@ use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\Lead;
+use App\Models\Proposal;
 use BackedEnum;
-use Filament\Forms\Components\Select;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
@@ -63,9 +63,14 @@ class LeadResource extends Resource
         return ['Phone' => $record->phone, 'Status' => $record->stage->getLabel()];
     }
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visibleTo(auth()->user());
+    }
+
     public static function getNavigationBadge(): ?string
     {
-        return (string) Lead::query()->dueForFollowUp()->count() ?: null;
+        return (string) static::getEloquentQuery()->dueForFollowUp()->count() ?: null;
     }
 
     public static function getNavigationBadgeColor(): string
@@ -89,7 +94,7 @@ class LeadResource extends Resource
                 ])->columnSpan(2),
                 Section::make('Follow-up')->schema([
                     LeadFields::followUp(),
-                    Select::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')->searchable()->preload(),
+                    LeadFields::assignee(),
                 ]),
             ]);
     }
@@ -117,6 +122,7 @@ class LeadResource extends Resource
                             ]),
                         Tab::make('Proposals')->icon(Heroicon::OutlinedDocumentText)
                             ->badge(fn (Lead $record) => $record->proposals()->count() ?: null)
+                            ->visible(fn () => auth()->user()->can('viewAny', Proposal::class))
                             ->schema([static::panel(ProposalsRelationManager::class)]),
                     ]),
             ]);
@@ -156,7 +162,7 @@ class LeadResource extends Resource
                     TextEntry::make('source')->label('Lead source'),
                     TextEntry::make('assignee.name')->label('Assigned person')->placeholder('—'),
                     TextEntry::make('project.code')->label('Project')->color('primary')
-                        ->url(fn (Lead $record) => $record->project_id ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
+                        ->url(fn (Lead $record) => $record->project_id && ProjectResource::canAccess() ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                         ->visible(fn (Lead $record) => $record->isConverted()),
                 ]),
         ];
@@ -208,17 +214,22 @@ class LeadResource extends Resource
                 TextColumn::make('last_contact_at')->label('Last contact')->placeholder('Never')->toggleable()
                     ->formatStateUsing(fn (string $state) => Carbon::parse($state)->diffForHumans()),
                 TextColumn::make('source')->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('assignee.name')->label('Assigned')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->toggleable()
+                    ->visible(fn () => auth()->user()->isAdmin()),
                 TextColumn::make('created_at')->label('Added')->date('d M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('stage')->label('Status')->options(LeadStage::class)->multiple(),
                 SelectFilter::make('source')->options(LeadSource::class),
-                SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name'),
+                SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
+                    ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->recordActions([
                 LeadActions::addCommunication()->iconButton()->tooltip('Add communication'),
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
+            ])
+            ->toolbarActions([
+                LeadActions::assign(),
             ]);
     }
 

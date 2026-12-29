@@ -9,6 +9,7 @@ use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Clients\RelationManagers\PaymentsRelationManager;
 use App\Filament\Resources\Clients\RelationManagers\ProjectsRelationManager;
+use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Shared\ActivitiesRelationManager;
 use App\Filament\Resources\Shared\DocumentsRelationManager;
 use App\Models\Client;
@@ -93,17 +94,17 @@ class ClientResource extends Resource
                     ]),
                 Section::make('Account')
                     ->schema([
-                        Grid::make(2)->schema([
+                        Grid::make(2)->visible(fn () => ProjectResource::canAccess())->schema([
                             TextEntry::make('projects_count')->label('Projects')
                                 ->state(fn (Client $record) => $record->projects()->count()),
                             TextEntry::make('active_count')->label('Active')
                                 ->state(fn (Client $record) => $record->projects()->whereIn('status', ProjectStatus::active())->count()),
                         ]),
-                        TextEntry::make('value')->label('Total project value')
+                        TextEntry::make('value')->label('Total project value')->visible(fn () => auth()->user()->canSeeMoney())
                             ->state(fn (Client $record) => taka($record->projects()->where('status', '!=', 'cancelled')->sum('total_value'))),
-                        TextEntry::make('received')->label('Received')->color('success')
+                        TextEntry::make('received')->visible(fn () => auth()->user()->canSeeMoney())->label('Received')->color('success')
                             ->state(fn (Client $record) => taka($record->projects()->sum('amount_received'))),
-                        TextEntry::make('outstanding')->label('Outstanding')->weight('bold')
+                        TextEntry::make('outstanding')->visible(fn () => auth()->user()->canSeeMoney())->label('Outstanding')->weight('bold')
                             ->state(fn (Client $record) => taka(static::outstanding($record)))
                             ->color(fn (Client $record) => static::outstanding($record) > 0 ? 'danger' : 'success'),
                         TextEntry::make('created_at')->label('Client since')->date('d M Y'),
@@ -136,10 +137,14 @@ class ClientResource extends Resource
                     ->description(fn (Client $record) => $record->contact_person),
                 TextColumn::make('phone')->searchable()->placeholder('—'),
                 TextColumn::make('email')->searchable()->placeholder('—')->toggleable(),
-                TextColumn::make('projects_count')->label('Projects')->sortable()->alignCenter(),
-                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳')->sortable(),
-                TextColumn::make('total_received')->label('Received')->numeric(0)->prefix('৳')->sortable()->color('success'),
+                TextColumn::make('projects_count')->label('Projects')->sortable()->alignCenter()
+                    ->visible(fn () => ProjectResource::canAccess()),
+                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳')->sortable()
+                    ->visible(fn () => auth()->user()->canSeeMoney()),
+                TextColumn::make('total_received')->label('Received')->numeric(0)->prefix('৳')->sortable()->color('success')
+                    ->visible(fn () => auth()->user()->canSeeMoney()),
                 TextColumn::make('due')->label('Outstanding')
+                    ->visible(fn () => auth()->user()->canSeeMoney())
                     ->state(fn (Client $record) => max(0, (float) $record->total_value - (float) $record->total_received))
                     ->numeric(0)->prefix('৳')
                     ->color(fn ($state) => $state > 0 ? 'danger' : 'gray'),

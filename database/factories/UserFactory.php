@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\UserRole;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -37,6 +38,16 @@ class UserFactory extends Factory
     public function admin(): static
     {
         return $this->state(fn (array $attributes) => ['role' => UserRole::Admin]);
+    }
+
+    /**
+     * An employee whose role allows only the given actions.
+     *
+     * @param  array<string, array<int, string>>  $permissions  Section => actions
+     */
+    public function withPermissions(array $permissions): static
+    {
+        return $this->state(fn (array $attributes) => ['role_id' => Role::factory()->state(['permissions' => $permissions])]);
     }
 
     /**

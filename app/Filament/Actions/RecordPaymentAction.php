@@ -43,7 +43,8 @@ class RecordPaymentAction
         return static::base('recordProjectPayment')
             ->fillForm(fn (Project $record) => [
                 'payment_request_id' => $record->openPaymentRequests()->orderBy('issue_date')->value('id'),
-                'amount' => $record->openPaymentRequests()->orderBy('issue_date')->first()?->balance() ?: $record->outstanding() ?: null,
+                'amount' => $record->openPaymentRequests()->orderBy('issue_date')->first()?->balance()
+                    ?: (auth()->user()->canSeeMoney() ? $record->outstanding() : null) ?: null,
                 'method' => PaymentMethod::BankTransfer->value,
                 'paid_at' => today(),
             ])
@@ -73,6 +74,7 @@ class RecordPaymentAction
     private static function base(string $name): Action
     {
         return Action::make($name)
+            ->authorize(fn () => auth()->user()->can('create', Payment::class))
             ->label('Record payment')
             ->icon(Heroicon::OutlinedBanknotes)
             ->color('success')

@@ -16,6 +16,11 @@ class RevenueChart extends ChartWidget
 
     protected int|string|array $columnSpan = 'full';
 
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->canSeeMoney();
+    }
+
     protected function getData(): array
     {
         $start = now()->startOfMonth()->subMonths(11);

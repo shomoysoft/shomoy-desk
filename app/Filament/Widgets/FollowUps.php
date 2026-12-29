@@ -18,10 +18,15 @@ class FollowUps extends TableWidget
 
     protected static ?string $heading = 'Follow-ups';
 
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->can('viewAny', Lead::class);
+    }
+
     public function table(Table $table): Table
     {
         return $table
-            ->query(Lead::query()->open()->whereDate('next_follow_up_date', '<=', today()->addDays(7))->orderBy('next_follow_up_date')->orderBy('id'))
+            ->query(LeadResource::getEloquentQuery()->open()->whereDate('next_follow_up_date', '<=', today()->addDays(7))->orderBy('next_follow_up_date')->orderBy('id'))
             ->paginated([5, 10, 25])
             ->defaultPaginationPageOption(5)
             ->emptyStateHeading('No follow-ups this week')

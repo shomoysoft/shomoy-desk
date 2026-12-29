@@ -108,6 +108,23 @@ class Lead extends Model
         return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
     }
 
+    /**
+     * Employees see only the leads assigned to them; admins see all.
+     *
+     * @param  Builder<Lead>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if (! $user->isAdmin()) {
+            $query->where($this->qualifyColumn('assigned_to'), $user->id);
+        }
+    }
+
+    public function isVisibleTo(User $user): bool
+    {
+        return $user->isAdmin() || $this->assigned_to === $user->id;
+    }
+
     /** @param  Builder<Lead>  $query */
     public function scopeOpen(Builder $query): void
     {
@@ -293,6 +310,13 @@ class Lead extends Model
 
             if ($lead->stage !== LeadStage::Lost) {
                 $lead->lost_reason = null;
+            }
+        });
+
+        // A lead added by an employee is theirs, otherwise they could not see it.
+        static::creating(function (Lead $lead) {
+            if (auth()->user()?->isAdmin() === false) {
+                $lead->assigned_to ??= auth()->id();
             }
         });
 

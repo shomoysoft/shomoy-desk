@@ -18,6 +18,7 @@ class EditProposal extends EditRecord
     {
         return [
             Action::make('project')
+                ->authorize(fn () => ProjectResource::canAccess())
                 ->label('Open project')
                 ->icon(Heroicon::OutlinedBriefcase)
                 ->color('gray')

@@ -29,6 +29,9 @@ class Project extends Model
         'Software', 'UI/UX Design', 'Maintenance', 'Hosting & Domain', 'Other',
     ];
 
+    /** Start of the timeline entry that reveals the project value. */
+    public const VALUE_UPDATED = 'Project value updated to ';
+
     protected function casts(): array
     {
         return [
@@ -150,7 +153,7 @@ class Project extends Model
             }
 
             if ($project->wasChanged('total_value')) {
-                Activity::log('Project value updated to '.taka($project->total_value), ActivityType::System, project: $project);
+                Activity::log(self::VALUE_UPDATED.taka($project->total_value), ActivityType::System, project: $project);
             }
         });
     }

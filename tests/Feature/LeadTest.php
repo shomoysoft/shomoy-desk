@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\ActivityType;
 use App\Enums\DocumentCategory;
 use App\Enums\LeadStage;
+use App\Enums\PermissionSection;
 use App\Enums\ProjectStatus;
 use App\Filament\Pages\CallGuide;
 use App\Filament\Resources\Leads\LeadResource;
@@ -43,7 +44,11 @@ class LeadTest extends TestCase
     {
         parent::setUp();
         Storage::fake(Document::DISK);
-        $this->actingAs(User::factory()->create());
+
+        $everythingButDelete = collect(PermissionSection::cases())
+            ->mapWithKeys(fn (PermissionSection $section) => [$section->value => ['view', 'create', 'edit']])
+            ->all();
+        $this->actingAs(User::factory()->withPermissions($everythingButDelete)->create());
     }
 
     public function test_lead_pages_render(): void
@@ -82,7 +87,7 @@ class LeadTest extends TestCase
         $lead = Lead::factory()->create();
 
         Livewire::test(EditLead::class, ['record' => $lead->getRouteKey()])
-            ->fillForm(['whatsapp' => '01822222222', 'address' => 'Mirpur, Dhaka', 'assigned_to' => auth()->id()])
+            ->fillForm(['whatsapp' => '01822222222', 'address' => 'Mirpur, Dhaka'])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -427,7 +432,7 @@ class LeadTest extends TestCase
         $this->assertTrue(Activity::where('description', 'like', 'Lead converted%')->exists());
     }
 
-    public function test_only_admins_can_delete_leads(): void
+    public function test_deleting_leads_needs_the_delete_permission(): void
     {
         $lead = Lead::factory()->create();
 

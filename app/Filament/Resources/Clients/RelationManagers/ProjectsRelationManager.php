@@ -30,13 +30,17 @@ class ProjectsRelationManager extends RelationManager
                 TextColumn::make('code')->weight('bold'),
                 TextColumn::make('name')->wrap()->description(fn (Project $record) => $record->type),
                 TextColumn::make('status')->badge(),
-                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳'),
-                TextColumn::make('amount_received')->label('Received')->numeric(0)->prefix('৳')->color('success'),
-                TextColumn::make('outstanding')->state(fn (Project $record) => $record->outstanding())
+                TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳')
+                    ->visible(fn () => auth()->user()->canSeeMoney()),
+                TextColumn::make('amount_received')->label('Received')->numeric(0)->prefix('৳')->color('success')
+                    ->visible(fn () => auth()->user()->canSeeMoney()),
+                TextColumn::make('outstanding')->visible(fn () => auth()->user()->canSeeMoney())
+                    ->state(fn (Project $record) => $record->outstanding())
                     ->numeric(0)->prefix('৳')->color(fn ($state) => $state > 0 ? 'danger' : 'gray'),
             ])
             ->headerActions([
                 Action::make('create')
+                    ->authorize(fn () => auth()->user()->can('create', Project::class))
                     ->label('New project')
                     ->icon(Heroicon::OutlinedPlus)
                     ->url(fn () => ProjectResource::getUrl('create', ['client_id' => $this->ownerRecord->getKey()])),

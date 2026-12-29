@@ -10,6 +10,7 @@ use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Proposals\ProposalResource;
 use App\Models\PaymentRequest;
 use App\Models\Project;
+use App\Models\Proposal;
 use App\Services\DocumentGenerator;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -43,6 +44,7 @@ class ViewProject extends ViewRecord
                 ->after(fn () => $this->refreshFinance()),
 
             Action::make('newPaymentRequest')
+                ->authorize(fn () => auth()->user()->can('create', PaymentRequest::class))
                 ->label('Payment request')
                 ->icon(Heroicon::OutlinedReceiptPercent)
                 ->color('warning')
@@ -67,10 +69,12 @@ class ViewProject extends ViewRecord
 
             ActionGroup::make([
                 Action::make('newProposal')
+                    ->authorize(fn () => auth()->user()->can('create', Proposal::class))
                     ->label('New proposal')
                     ->icon(Heroicon::OutlinedDocumentText)
                     ->url(fn (Project $record) => ProposalResource::getUrl('create', ['project_id' => $record->id])),
                 Action::make('changeStatus')
+                    ->authorize('update')
                     ->label('Change status')
                     ->icon(Heroicon::OutlinedArrowPath)
                     ->fillForm(fn (Project $record) => ['status' => $record->status])

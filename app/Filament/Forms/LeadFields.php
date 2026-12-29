@@ -25,6 +25,7 @@ class LeadFields
             static::source()->default(LeadSource::Facebook),
             static::interest(),
             static::followUp()->default(today()),
+            static::assignee(),
         ];
     }
 
@@ -77,6 +78,17 @@ class LeadFields
     public static function followUp(string $name = 'next_follow_up_date'): DatePicker
     {
         return DatePicker::make($name)->label('Follow-up date')->native(false)->displayFormat('d M Y');
+    }
+
+    /** Admins hand out leads; an employee's own leads are assigned to them automatically. */
+    public static function assignee(): Select
+    {
+        return Select::make('assigned_to')->label('Assigned person')
+            ->relationship('assignee', 'name')
+            ->searchable()
+            ->preload()
+            ->helperText('Employees see only the leads assigned to them.')
+            ->visible(fn () => auth()->user()->isAdmin());
     }
 
     private static function requirement(string $field, string $placeholder): Textarea

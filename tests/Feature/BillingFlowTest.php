@@ -177,7 +177,7 @@ class BillingFlowTest extends TestCase
 
         $this->get($document->downloadUrl())->assertRedirect(route('filament.admin.auth.login'));
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs(User::factory()->withPermissions(['documents' => ['view']])->create())
             ->get($document->downloadUrl())
             ->assertOk()
             ->assertDownload('agreement.txt');

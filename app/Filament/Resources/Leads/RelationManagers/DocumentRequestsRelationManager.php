@@ -50,6 +50,7 @@ class DocumentRequestsRelationManager extends RelationManager
             ])
             ->headerActions([
                 Action::make('request')
+                    ->authorize(fn () => auth()->user()->can('update', $this->getOwnerRecord()))
                     ->label('Ask for documents')
                     ->icon(Heroicon::OutlinedPlus)
                     ->schema([
@@ -60,6 +61,7 @@ class DocumentRequestsRelationManager extends RelationManager
             ])
             ->recordActions([
                 Action::make('markReceived')
+                    ->authorize('update')
                     ->icon(Heroicon::OutlinedCheckCircle)
                     ->color('success')
                     ->visible(fn (DocumentRequest $record) => ! $record->received_at)
@@ -68,6 +70,7 @@ class DocumentRequestsRelationManager extends RelationManager
                         $this->dispatch('lead-updated');
                     }),
                 Action::make('markPending')
+                    ->authorize('update')
                     ->label('Not received')
                     ->icon(Heroicon::OutlinedArrowUturnLeft)
                     ->color('gray')

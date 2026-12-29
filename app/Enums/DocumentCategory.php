@@ -51,6 +51,17 @@ enum DocumentCategory: string implements HasColor, HasLabel
         };
     }
 
+    /** The section whose access is needed to open these files, when it is not Documents. */
+    public function section(): ?PermissionSection
+    {
+        return match ($this) {
+            self::Proposal => PermissionSection::Proposals,
+            self::PaymentRequest => PermissionSection::PaymentRequests,
+            self::Receipt => PermissionSection::Payments,
+            default => null,
+        };
+    }
+
     /** Papers a lead gives us, as options for a select. @return array<string, string> */
     public static function forLeads(): array
     {

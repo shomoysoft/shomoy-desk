@@ -37,7 +37,7 @@ class CommunicationsRelationManager extends RelationManager
 
         return $table
             ->modelLabel('communication')
-            ->modifyQueryUsing(fn (Builder $query) => $query->with('user'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['user', 'lead']))
             ->defaultSort(fn (Builder $query) => $query->latest('happened_at')->latest('id'))
             ->emptyStateHeading('No communications yet')
             ->emptyStateDescription('Press "Add communication" above after every call, chat or meeting.')

@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** Serves private documents to signed-in users only. */
+/** Serves private documents to signed-in users whose role allows it. */
 class DocumentController extends Controller
 {
     public function show(Document $document): StreamedResponse
     {
+        Gate::authorize('view', $document);
+
         return $this->disk($document)->response($document->file_path, $document->file_name, [
             'Content-Type' => $document->mime_type ?? 'application/octet-stream',
         ]);
@@ -18,6 +21,8 @@ class DocumentController extends Controller
 
     public function download(Document $document): StreamedResponse
     {
+        Gate::authorize('view', $document);
+
         return $this->disk($document)->download($document->file_path, $document->file_name);
     }
 

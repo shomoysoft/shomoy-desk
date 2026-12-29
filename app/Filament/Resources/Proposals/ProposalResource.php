@@ -157,7 +157,7 @@ class ProposalResource extends Resource
                 TextColumn::make('title')->searchable()->wrap()
                     ->description(fn (Proposal $record) => $record->package_name),
                 TextColumn::make('project.client.company_name')->label('Client')
-                    ->url(fn (Proposal $record) => ProjectResource::getUrl('view', ['record' => $record->project_id]))
+                    ->url(fn (Proposal $record) => ProjectResource::canAccess() ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                     ->description(fn (Proposal $record) => $record->project->code)
                     ->hidden($inRelationManager),
                 TextColumn::make('total')->numeric(0)->prefix('৳')->sortable(),
@@ -188,6 +188,7 @@ class ProposalResource extends Resource
     private static function statusAction(string $name, string $label, ProposalStatus $status, Heroicon $icon, string $color): Action
     {
         return Action::make($name)
+            ->authorize('update')
             ->label($label)
             ->icon($icon)
             ->color($color)

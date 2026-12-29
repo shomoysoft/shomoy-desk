@@ -83,9 +83,10 @@ class PaymentRequestResource extends Resource
      */
     public static function formFields(?Project $project = null): array
     {
-        $projectValue = fn (Get $get): float => (float) ($project?->total_value
-            ?? Project::whereKey($get('project_id'))->value('total_value')
-            ?? 0);
+        // Without access to money totals the amount is typed by hand.
+        $projectValue = fn (Get $get): float => auth()->user()->canSeeMoney()
+            ? (float) ($project?->total_value ?? Project::whereKey($get('project_id'))->value('total_value') ?? 0)
+            : 0;
 
         return [
             ...($project ? [] : [ProjectSelect::make()->columnSpanFull()]),
@@ -102,7 +103,7 @@ class PaymentRequestResource extends Resource
                 ->minValue(0)
                 ->maxValue(100)
                 ->live(onBlur: true)
-                ->helperText(fn (Get $get) => 'Project value: '.taka($projectValue($get)))
+                ->helperText(fn (Get $get) => auth()->user()->canSeeMoney() ? 'Project value: '.taka($projectValue($get)) : null)
                 ->afterStateUpdated(function ($state, Get $get, Set $set) use ($projectValue) {
                     if (filled($state) && $projectValue($get) > 0) {
                         $set('amount', round($projectValue($get) * (float) $state / 100, 2));
@@ -143,7 +144,7 @@ class PaymentRequestResource extends Resource
                     ->description(fn (PaymentRequest $record) => $record->issue_date->format('d M Y')),
                 TextColumn::make('project.name')->label('Project')->searchable(['name', 'code'])->wrap()
                     ->description(fn (PaymentRequest $record) => $record->project->client->company_name)
-                    ->url(fn (PaymentRequest $record) => ProjectResource::getUrl('view', ['record' => $record->project_id]))
+                    ->url(fn (PaymentRequest $record) => ProjectResource::canAccess() ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                     ->hidden($inRelationManager),
                 TextColumn::make('stage')->searchable()->wrap()
                     ->description(fn (PaymentRequest $record) => $record->percentage ? rtrim(rtrim((string) $record->percentage, '0'), '.').'%' : null),
@@ -167,6 +168,7 @@ class PaymentRequestResource extends Resource
                 ActionGroup::make([
                     EditAction::make(),
                     Action::make('cancel')
+                        ->authorize('update')
                         ->label('Cancel request')
                         ->icon(Heroicon::OutlinedXCircle)
                         ->color('danger')

@@ -16,6 +16,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 /** Timeline of everything that happened on a project / client, newest first. */
 class ActivitiesRelationManager extends RelationManager
@@ -43,6 +44,7 @@ class ActivitiesRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('description')
+            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with('lead'))
             ->defaultSort('happened_at', 'desc')
             ->columns([
                 TextColumn::make('happened_at')->label('Date')->dateTime('d M Y, h:i A')->sortable()
@@ -60,7 +62,7 @@ class ActivitiesRelationManager extends RelationManager
                 SelectFilter::make('type')->options(ActivityType::class),
             ])
             ->headerActions([
-                CreateAction::make()->label('Add note')->icon(Heroicon::OutlinedPencilSquare)->modalHeading('Add to timeline'),
+                CreateAction::make()->authorize(fn () => auth()->user()->can('update', $this->ownerRecord))->label('Add note')->icon(Heroicon::OutlinedPencilSquare)->modalHeading('Add to timeline'),
             ])
             ->recordActions([
                 DeleteAction::make()->iconButton()->visible(fn (Activity $record) => array_key_exists($record->type->value, ActivityType::manual())),

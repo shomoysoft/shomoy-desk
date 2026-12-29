@@ -11,8 +11,10 @@ use App\Models\Client;
 use App\Models\Document;
 use App\Models\Lead;
 use App\Models\Project;
+use App\Models\User;
 use App\Services\LeadConverter;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -23,6 +25,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
@@ -33,6 +36,7 @@ class LeadActions
     public static function addCommunication(): Action
     {
         return Action::make('addCommunication')
+            ->authorize('update')
             ->label('Add communication')
             ->icon(Heroicon::OutlinedPhone)
             ->color('success')
@@ -73,6 +77,7 @@ class LeadActions
     public static function updateRequirements(): Action
     {
         return Action::make('updateRequirements')
+            ->authorize('update')
             ->label('Update requirements')
             ->icon(Heroicon::OutlinedPencilSquare)
             ->slideOver()
@@ -110,6 +115,7 @@ class LeadActions
     public static function uploadFiles(): Action
     {
         return Action::make('uploadFiles')
+            ->authorize('update')
             ->label('Upload documents')
             ->icon(Heroicon::OutlinedArrowUpTray)
             ->modalHeading('Upload documents')
@@ -163,6 +169,9 @@ class LeadActions
     public static function convert(): Action
     {
         return Action::make('convert')
+            ->authorize(fn (Lead $record) => auth()->user()->can('update', $record)
+                && auth()->user()->can('create', Client::class)
+                && auth()->user()->can('create', Project::class))
             ->label('Convert to client')
             ->icon(Heroicon::OutlinedArrowRightCircle)
             ->visible(fn (Lead $record) => ! $record->isConverted() && $record->stage !== LeadStage::Lost)
@@ -187,7 +196,8 @@ class LeadActions
                     ->visible(fn (Get $get) => blank($get('client_id'))),
                 TextInput::make('project_name')->required()->maxLength(255),
                 TextInput::make('type')->label('Project type')->datalist(Project::TYPES)->maxLength(255),
-                TextInput::make('total_value')->label('Total project value')->numeric()->prefix('৳')->minValue(0)->default(0)->required(),
+                TextInput::make('total_value')->label('Total project value')->numeric()->prefix('৳')->minValue(0)->default(0)->required()
+                    ->visible(fn () => auth()->user()->canSeeMoney()),
             ])
             ->action(function (Lead $record, array $data, Action $action): void {
                 $project = LeadConverter::convert($record, $data);
@@ -200,6 +210,7 @@ class LeadActions
     public static function changeStatus(): Action
     {
         return Action::make('changeStatus')
+            ->authorize('update')
             ->label('Change status')
             ->icon(Heroicon::OutlinedArrowPath)
             ->color('gray')
@@ -219,6 +230,26 @@ class LeadActions
                 'lost_reason' => $data['lost_reason'] ?? null,
                 'next_follow_up_date' => $data['follow_up_date'] ?? null,
             ]));
+    }
+
+    /** Gives the selected leads to one person. */
+    public static function assign(): BulkAction
+    {
+        return BulkAction::make('assign')
+            ->authorize(fn () => auth()->user()->isAdmin())
+            ->label('Assign to')
+            ->icon(Heroicon::OutlinedUserPlus)
+            ->modalSubmitActionLabel('Assign')
+            ->schema([
+                Select::make('assigned_to')->label('Person')->required()->searchable()
+                    ->options(fn () => User::where('is_active', true)->orderBy('name')->pluck('name', 'id')),
+            ])
+            ->action(function (Collection $records, array $data): void {
+                $records->each(fn (Lead $lead) => $lead->update(['assigned_to' => $data['assigned_to']]));
+
+                Notification::make()->title($records->count().' lead(s) assigned')->success()->send();
+            })
+            ->deselectRecordsAfterCompletion();
     }
 
     /** @return array<int, Component> */

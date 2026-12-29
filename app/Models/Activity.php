@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Enums\ActivityType;
+use App\Enums\PermissionSection;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -42,6 +44,31 @@ class Activity extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Leaves out entries about sections and amounts the user has no access to.
+     *
+     * @param  Builder<Activity>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        $hidden = collect([
+            ActivityType::Proposal->value => PermissionSection::Proposals,
+            ActivityType::Invoice->value => PermissionSection::PaymentRequests,
+            ActivityType::Payment->value => PermissionSection::Payments,
+        ])->reject(fn (PermissionSection $section) => $user->hasPermission($section))->keys();
+
+        $query->whereNotIn('type', $hidden);
+
+        if (! $user->canSeeMoney()) {
+            $query->where('description', 'not like', Project::VALUE_UPDATED.'%');
+        }
+
+        // Without access to projects, a client's timeline keeps only what people wrote themselves.
+        if (! $user->hasPermission(PermissionSection::Projects)) {
+            $query->where(fn (Builder $q) => $q->whereNull('project_id')->orWhereIn('type', array_keys(ActivityType::manual())));
+        }
     }
 
     /** What the client said and what was agreed, for timelines that show one line per entry. */

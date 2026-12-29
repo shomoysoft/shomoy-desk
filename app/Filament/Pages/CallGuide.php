@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\Lead;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
@@ -23,6 +24,11 @@ class CallGuide extends Page
     protected static ?string $title = 'Call Guide';
 
     protected ?string $subheading = 'Read this before you start calling.';
+
+    public static function canAccess(): bool
+    {
+        return (bool) auth()->user()?->can('viewAny', Lead::class);
+    }
 
     public function content(Schema $schema): Schema
     {

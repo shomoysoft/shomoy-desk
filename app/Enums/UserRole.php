@@ -7,15 +7,15 @@ use Filament\Support\Contracts\HasLabel;
 
 enum UserRole: string implements HasColor, HasLabel
 {
-    /** Full access: users, settings and deleting records. */
+    /** Full access, including users, roles and settings. */
     case Admin = 'admin';
 
-    /** Day-to-day work: create and edit, but no deletes, users or settings. */
+    /** An employee: sees only what their Role allows. */
     case Staff = 'staff';
 
     public function getLabel(): string
     {
-        return ucfirst($this->value);
+        return $this === self::Admin ? 'Admin' : 'Employee';
     }
 
     public function getColor(): string

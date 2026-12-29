@@ -1,0 +1,377 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\DocumentCategory;
+use App\Enums\PermissionSection;
+use App\Enums\UserRole;
+use App\Filament\Pages\CallGuide;
+use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Documents\DocumentResource;
+use App\Filament\Resources\Leads\LeadResource;
+use App\Filament\Resources\Leads\Pages\EditLead;
+use App\Filament\Resources\Leads\Pages\ListLeads;
+use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
+use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
+use App\Filament\Resources\Payments\PaymentResource;
+use App\Filament\Resources\Projects\Pages\EditProject;
+use App\Filament\Resources\Projects\Pages\ViewProject;
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Filament\Resources\Proposals\Pages\ListProposals;
+use App\Filament\Resources\Proposals\ProposalResource;
+use App\Filament\Resources\Roles\Pages\ManageRoles;
+use App\Filament\Resources\Shared\ActivitiesRelationManager;
+use App\Filament\Resources\Users\Pages\ManageUsers;
+use App\Filament\Widgets\FollowUps;
+use App\Filament\Widgets\LeadStats;
+use App\Filament\Widgets\PaymentsDue;
+use App\Filament\Widgets\RecentProjects;
+use App\Filament\Widgets\RevenueChart;
+use App\Filament\Widgets\StatsOverview;
+use App\Models\Client;
+use App\Models\Document;
+use App\Models\Lead;
+use App\Models\Payment;
+use App\Models\PaymentRequest;
+use App\Models\Project;
+use App\Models\Proposal;
+use App\Models\Role;
+use App\Models\User;
+use App\Services\DocumentGenerator;
+use Database\Seeders\DemoSeeder;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class RolePermissionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake(Document::DISK);
+        $this->seed(DemoSeeder::class);
+    }
+
+    /** @param  array<string, array<int, string>>  $permissions */
+    private function signInWith(array $permissions): User
+    {
+        $user = User::factory()->withPermissions($permissions)->create();
+        $this->actingAs($user);
+
+        return $user;
+    }
+
+    public function test_an_admin_creates_a_role_and_view_is_added_to_other_actions(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(ManageRoles::class)
+            ->callAction('create', data: ['name' => 'Sales', 'permissions' => ['leads' => ['edit'], 'clients' => ['view']]])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(
+            ['leads' => ['view', 'edit'], 'clients' => ['view']],
+            Role::where('name', 'Sales')->sole()->permissions,
+        );
+    }
+
+    public function test_a_role_can_be_changed_but_not_deleted_while_employees_have_it(): void
+    {
+        $employee = User::factory()->withPermissions(['leads' => ['view']])->create();
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(ManageRoles::class)
+            ->assertActionDisabled(TestAction::make('delete')->table($employee->accessRole))
+            ->callAction(TestAction::make('edit')->table($employee->accessRole), data: ['permissions' => ['leads' => [], 'projects' => ['view']]])
+            ->assertHasNoFormErrors();
+
+        $employee = $employee->fresh();
+        $this->assertFalse($employee->can('viewAny', Lead::class));
+        $this->assertTrue($employee->can('viewAny', Project::class));
+    }
+
+    public function test_an_employee_account_needs_a_role(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $data = ['name' => 'Rakib', 'email' => 'rakib@example.com', 'password' => 'secret-pass', 'role' => UserRole::Staff->value];
+
+        Livewire::test(ManageUsers::class)
+            ->callAction('create', data: $data)
+            ->assertHasFormErrors(['role_id' => 'required']);
+
+        $role = Role::factory()->create();
+        Livewire::test(ManageUsers::class)
+            ->callAction('create', data: [...$data, 'role_id' => $role->id])
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue(User::where('email', 'rakib@example.com')->sole()->accessRole->is($role));
+    }
+
+    public function test_admins_cannot_lock_themselves_out(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        Livewire::test(ManageUsers::class)
+            ->callAction(TestAction::make('edit')->table($admin), data: ['role' => UserRole::Staff->value, 'is_active' => false]);
+
+        $this->assertTrue($admin->refresh()->isAdmin());
+        $this->assertTrue($admin->is_active);
+    }
+
+    /** @return array<string, array{PermissionSection, class-string}> */
+    public static function sections(): array
+    {
+        return [
+            'leads' => [PermissionSection::Leads, LeadResource::class],
+            'clients' => [PermissionSection::Clients, ClientResource::class],
+            'projects' => [PermissionSection::Projects, ProjectResource::class],
+            'proposals' => [PermissionSection::Proposals, ProposalResource::class],
+            'payment requests' => [PermissionSection::PaymentRequests, PaymentRequestResource::class],
+            'payments' => [PermissionSection::Payments, PaymentResource::class],
+            'documents' => [PermissionSection::Documents, DocumentResource::class],
+        ];
+    }
+
+    #[DataProvider('sections')]
+    public function test_a_section_opens_only_with_its_own_permission(PermissionSection $section, string $resource): void
+    {
+        $this->signInWith([$section->value => ['view']]);
+        $this->get($resource::getUrl('index'))->assertOk();
+        $this->assertFalse($resource::canCreate());
+
+        $others = collect(PermissionSection::cases())->reject(fn (PermissionSection $other) => $other === $section)
+            ->mapWithKeys(fn (PermissionSection $other) => [$other->value => array_keys($other->actions())]);
+        $this->signInWith($others->all());
+        $this->get($resource::getUrl('index'))->assertForbidden();
+    }
+
+    public function test_an_employee_without_a_role_sees_nothing(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get('/')->assertOk()->assertDontSee('Leads')->assertDontSee('৳');
+        $this->get(LeadResource::getUrl('index'))->assertForbidden();
+        $this->get(CallGuide::getUrl())->assertForbidden();
+    }
+
+    public function test_the_default_role_works_with_leads_and_clients_without_seeing_money(): void
+    {
+        $role = Role::where('name', 'Client Communication')->sole();
+        $this->actingAs(User::factory()->create(['role_id' => $role->id]));
+        $lead = Lead::first();
+        $lead->update(['assigned_to' => auth()->id()]);
+        $client = Client::first();
+
+        $this->get('/')->assertOk()->assertSee('Leads')->assertDontSee('৳');
+        $this->get(CallGuide::getUrl())->assertOk();
+        $this->get(LeadResource::getUrl('edit', ['record' => $lead]))->assertOk();
+        $this->get(ClientResource::getUrl('index'))->assertOk()->assertSee($client->company_name)->assertDontSee('৳');
+        $this->get(ClientResource::getUrl('view', ['record' => $client]))->assertOk()
+            ->assertDontSee('৳')->assertDontSee('Payment history');
+
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->assertActionVisible('addCommunication')
+            ->assertActionHidden('convert')
+            ->assertDontSee('Proposals');
+    }
+
+    public function test_widgets_follow_the_permissions(): void
+    {
+        $visible = fn () => collect([FollowUps::class, LeadStats::class, StatsOverview::class, RevenueChart::class, PaymentsDue::class, RecentProjects::class])
+            ->filter(fn (string $widget) => $widget::canView())->values()->all();
+
+        $this->signInWith(['leads' => ['view']]);
+        $this->assertSame([FollowUps::class, LeadStats::class], $visible());
+
+        $this->signInWith(['projects' => ['view'], 'payment_requests' => ['view']]);
+        $this->assertSame([PaymentsDue::class, RecentProjects::class], $visible());
+
+        $this->signInWith(['finance' => ['view']]);
+        $this->assertSame([StatsOverview::class, RevenueChart::class], $visible());
+        Livewire::test(StatsOverview::class)->assertOk()->assertSee('Outstanding');
+    }
+
+    public function test_view_only_access_hides_every_action_that_changes_something(): void
+    {
+        $this->signInWith(collect(PermissionSection::cases())->mapWithKeys(fn (PermissionSection $s) => [$s->value => ['view']])->all());
+        $project = Project::first();
+        $request = PaymentRequest::open()->first();
+        $proposal = Proposal::first();
+        Lead::first()->update(['assigned_to' => auth()->id()]);
+
+        Livewire::test(ViewLead::class, ['record' => Lead::first()->getRouteKey()])
+            ->assertActionHidden('addCommunication')
+            ->assertActionHidden('changeStatus')
+            ->assertActionHidden('uploadFiles')
+            ->assertActionHidden('convert')
+            ->assertActionHidden('edit');
+
+        Livewire::test(ViewProject::class, ['record' => $project->getRouteKey()])
+            ->assertActionHidden('recordProjectPayment')
+            ->assertActionHidden('newPaymentRequest')
+            ->assertActionHidden('newProposal')
+            ->assertActionHidden('changeStatus')
+            ->assertActionHidden('edit');
+
+        Livewire::test(ListPaymentRequests::class)
+            ->assertActionHidden(TestAction::make('recordPayment')->table($request))
+            ->assertActionHidden(TestAction::make('cancel')->table($request));
+
+        Livewire::test(ListProposals::class)
+            ->assertActionHidden(TestAction::make('markSent')->table($proposal))
+            ->assertActionHidden(TestAction::make('replicate')->table($proposal));
+
+        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $project, 'pageClass' => ViewProject::class])
+            ->assertActionHidden(TestAction::make('create')->table());
+    }
+
+    public function test_project_amounts_are_hidden_and_kept_without_the_money_permission(): void
+    {
+        $this->signInWith(['projects' => ['view', 'edit']]);
+        $project = Project::first();
+        $project->update(['total_value' => 98765]);
+
+        $this->get(ProjectResource::getUrl('index'))->assertOk()->assertDontSee('98,765')->assertDontSee('With outstanding');
+        $this->get(ProjectResource::getUrl('view', ['record' => $project]))->assertOk()
+            ->assertDontSee('98,765')->assertDontSee('৳');
+        // The raw value must not be in the data sent to the browser either.
+        $this->get(ProjectResource::getUrl('edit', ['record' => $project]))->assertOk()->assertDontSee('98765');
+
+        Livewire::test(EditProject::class, ['record' => $project->getRouteKey()])
+            ->fillForm(['name' => 'Renamed'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('Renamed', $project->refresh()->name);
+        $this->assertEquals(98765, $project->total_value);
+    }
+
+    public function test_the_timeline_leaves_out_amounts_the_user_may_not_see(): void
+    {
+        $project = Project::first();
+        $project->update(['total_value' => 40000]);
+        $project->activities()->create(['type' => 'call', 'description' => 'Talked about the logo']);
+        $timeline = fn () => Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $project, 'pageClass' => ViewProject::class]);
+
+        $this->signInWith(['projects' => ['view']]);
+        $timeline()->assertSee('Talked about the logo')->assertDontSee('৳');
+
+        $this->signInWith(['projects' => ['view'], 'payments' => ['view']]);
+        $timeline()->assertSee('payment received')->assertDontSee('Project value updated');
+    }
+
+    public function test_files_can_only_be_opened_with_access_to_their_section(): void
+    {
+        $receipt = DocumentGenerator::receipt(Payment::first());
+        $lead = Lead::first();
+        Storage::disk(Document::DISK)->put('leads/memo.jpg', 'x');
+        $lead->attachFiles(['leads/memo.jpg' => 'memo.jpg']);
+        $leadFile = $lead->documents()->sole();
+        Storage::disk(Document::DISK)->put('x/agreement.txt', 'x');
+        $agreement = Document::create([
+            'project_id' => Project::first()->id, 'category' => DocumentCategory::Agreement, 'title' => 'Agreement',
+            'file_path' => 'x/agreement.txt', 'file_name' => 'agreement.txt',
+        ]);
+
+        $this->signInWith(['leads' => ['view']]);
+        $lead->update(['assigned_to' => auth()->id()]);
+        $this->get($leadFile->viewUrl())->assertOk();
+        $this->get($receipt->viewUrl())->assertForbidden();
+        $this->get($receipt->downloadUrl())->assertForbidden();
+        $this->get($agreement->viewUrl())->assertForbidden();
+
+        $this->signInWith(['documents' => ['view']]);
+        $this->get($agreement->viewUrl())->assertOk();
+        $this->get($receipt->viewUrl())->assertForbidden();
+        $this->get(DocumentResource::getUrl('index'))->assertOk()
+            ->assertSee('agreement.txt')->assertDontSee($receipt->title);
+
+        $this->signInWith(['payments' => ['view']]);
+        $this->get($receipt->viewUrl())->assertOk();
+        $this->get($leadFile->viewUrl())->assertForbidden();
+    }
+
+    public function test_employees_reach_only_the_leads_assigned_to_them(): void
+    {
+        [$other, $own] = Lead::orderBy('id')->get()->all();
+        Lead::query()->update(['next_follow_up_date' => today()]);
+        Storage::disk(Document::DISK)->put('leads/memo.jpg', 'x');
+        $other->attachFiles(['leads/memo.jpg' => 'others-memo.jpg']);
+        $otherFile = $other->documents()->sole();
+        $actions = ['view', 'create', 'edit', 'delete'];
+        $user = $this->signInWith(['leads' => $actions, 'documents' => $actions]);
+        $own->update(['assigned_to' => $user->id]);
+        $other->update(['assigned_to' => User::factory()->create()->id]);
+
+        Livewire::test(ListLeads::class)
+            ->assertCanSeeTableRecords([$own])->assertCanNotSeeTableRecords([$other])
+            ->assertActionHidden(TestAction::make('assign')->table()->bulk());
+        Livewire::test(FollowUps::class)->assertCanSeeTableRecords([$own])->assertCanNotSeeTableRecords([$other]);
+        Livewire::test(LeadStats::class)->assertSeeInOrder(['Total leads', '1', 'New leads'])->assertSee('1 due today');
+        $this->assertSame('1', LeadResource::getNavigationBadge());
+        $this->assertSame([$own->label()], LeadResource::getGlobalSearchResults('0')->pluck('title')->all());
+
+        $this->get(LeadResource::getUrl('view', ['record' => $own]))->assertOk();
+        $this->get(LeadResource::getUrl('view', ['record' => $other]))->assertNotFound();
+        $this->get(LeadResource::getUrl('edit', ['record' => $other]))->assertNotFound();
+        $this->assertFalse($user->can('update', $other));
+        $this->assertFalse($user->can('delete', $other));
+        $this->assertFalse($user->can('delete', $other->activities()->first()));
+
+        $this->get($otherFile->viewUrl())->assertForbidden();
+        $this->get(DocumentResource::getUrl('index'))->assertOk()->assertDontSee('others-memo.jpg');
+    }
+
+    public function test_an_employee_keeps_the_leads_they_add_and_cannot_reassign_them(): void
+    {
+        $user = $this->signInWith(['leads' => ['view', 'create', 'edit']]);
+        $colleague = User::factory()->create();
+
+        Livewire::test(ListLeads::class)
+            ->callAction('create', data: ['name' => 'Karim', 'phone' => '01711111111', 'assigned_to' => $colleague->id])
+            ->assertHasNoFormErrors();
+        $lead = Lead::where('name', 'Karim')->sole();
+        $this->assertSame($user->id, $lead->assigned_to);
+
+        Livewire::test(EditLead::class, ['record' => $lead->getRouteKey()])
+            ->assertFormFieldHidden('assigned_to')
+            ->set('data.assigned_to', $colleague->id)
+            ->call('save');
+        $this->assertSame($user->id, $lead->refresh()->assigned_to);
+    }
+
+    public function test_an_admin_sees_every_lead_and_hands_them_out(): void
+    {
+        $employee = User::factory()->withPermissions(['leads' => ['view']])->create();
+        $this->actingAs(User::factory()->admin()->create());
+        $leads = Lead::all();
+
+        Livewire::test(ListLeads::class)
+            ->set('activeTab', 'unassigned')
+            ->assertCanSeeTableRecords($leads)
+            ->selectTableRecords($leads->modelKeys())
+            ->callAction(TestAction::make('assign')->table()->bulk(), data: ['assigned_to' => $employee->id])
+            ->assertHasNoFormErrors()
+            ->assertCanNotSeeTableRecords($leads)
+            ->set('activeTab', 'all')
+            ->assertCanSeeTableRecords($leads);
+
+        $this->assertSame($leads->count(), Lead::visibleTo($employee)->count());
+    }
+
+    public function test_a_deactivated_admin_cannot_open_files(): void
+    {
+        $receipt = DocumentGenerator::receipt(Payment::first());
+
+        $this->actingAs(User::factory()->admin()->create(['is_active' => false]))
+            ->get($receipt->viewUrl())
+            ->assertForbidden();
+    }
+}

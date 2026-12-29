@@ -18,6 +18,11 @@ class StatsOverview extends StatsOverviewWidget
 
     protected int|array|null $columns = 4;
 
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->canSeeMoney();
+    }
+
     protected function getStats(): array
     {
         $billable = Project::where('status', '!=', ProjectStatus::Cancelled);
@@ -38,7 +43,7 @@ class StatsOverview extends StatsOverviewWidget
                 ->description(Project::whereIn('status', ProjectStatus::active())->count().' active · '
                     .Project::where('status', ProjectStatus::Completed)->count().' completed')
                 ->descriptionIcon(Heroicon::OutlinedBriefcase)
-                ->url(ProjectResource::getUrl('index', ['tab' => 'active'])),
+                ->url(ProjectResource::canAccess() ? ProjectResource::getUrl('index', ['tab' => 'active']) : null),
             Stat::make('Total project value', taka($totalValue))
                 ->description('Received this month: '.taka($thisMonth))
                 ->descriptionIcon(Heroicon::OutlinedArrowTrendingUp)
@@ -53,7 +58,9 @@ class StatsOverview extends StatsOverviewWidget
                     : 'Nothing overdue')
                 ->descriptionIcon($overdue->isNotEmpty() ? Heroicon::OutlinedExclamationTriangle : Heroicon::OutlinedCheckCircle)
                 ->color($overdue->isNotEmpty() ? 'danger' : 'warning')
-                ->url(PaymentRequestResource::getUrl('index', ['tab' => $overdue->isNotEmpty() ? 'overdue' : 'open'])),
+                ->url(PaymentRequestResource::canAccess()
+                    ? PaymentRequestResource::getUrl('index', ['tab' => $overdue->isNotEmpty() ? 'overdue' : 'open'])
+                    : null),
         ];
     }
 }

@@ -17,6 +17,7 @@ use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Projects\RelationManagers as ProjectRelations;
 use App\Filament\Resources\Proposals\Pages\CreateProposal;
 use App\Filament\Resources\Proposals\ProposalResource;
+use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Shared\ActivitiesRelationManager;
 use App\Filament\Resources\Shared\DocumentsRelationManager;
 use App\Filament\Resources\Users\UserResource;
@@ -82,6 +83,7 @@ class AdminPanelTest extends TestCase
             PaymentResource::getUrl('edit', ['record' => Payment::first()]),
             DocumentResource::getUrl('index'),
             UserResource::getUrl('index'),
+            RoleResource::getUrl('index'),
             Settings::getUrl(),
         ];
 
@@ -249,12 +251,13 @@ class AdminPanelTest extends TestCase
         $this->assertNull(setting('signature'));
     }
 
-    public function test_staff_cannot_manage_users_settings_or_delete_records(): void
+    public function test_employees_cannot_manage_users_roles_or_settings(): void
     {
-        $staff = User::factory()->create();
+        $staff = User::factory()->withPermissions(['projects' => ['view']])->create();
         $this->actingAs($staff);
 
         $this->get(UserResource::getUrl('index'))->assertForbidden();
+        $this->get(RoleResource::getUrl('index'))->assertForbidden();
         $this->get(Settings::getUrl())->assertForbidden();
         $this->get(ProjectResource::getUrl('index'))->assertOk();
 

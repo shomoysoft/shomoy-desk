@@ -18,6 +18,11 @@ class PaymentsDue extends TableWidget
 
     protected static ?string $heading = 'Payments due';
 
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->can('viewAny', PaymentRequest::class);
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -36,7 +41,7 @@ class PaymentsDue extends TableWidget
                     ->color(fn (PaymentRequest $record) => $record->isOverdue() ? 'danger' : null)
                     ->description(fn (PaymentRequest $record) => $record->isOverdue() ? 'Overdue' : null),
             ])
-            ->recordUrl(fn (PaymentRequest $record) => ProjectResource::getUrl('view', ['record' => $record->project_id]))
+            ->recordUrl(fn (PaymentRequest $record) => ProjectResource::canAccess() ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
             ->recordActions([
                 RecordPaymentAction::forPaymentRequest()->iconButton(),
             ]);

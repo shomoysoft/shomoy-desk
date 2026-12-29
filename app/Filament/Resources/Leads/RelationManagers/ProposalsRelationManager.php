@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Leads\RelationManagers;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Resources\Proposals\ProposalResource;
 use App\Models\Lead;
+use App\Models\Proposal;
 use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
@@ -34,6 +35,7 @@ class ProposalsRelationManager extends RelationManager
             ->headerActions([
                 LeadActions::convert()->record(fn () => $this->ownerRecord),
                 Action::make('create')
+                    ->authorize(fn () => auth()->user()->can('create', Proposal::class))
                     ->label('New proposal')
                     ->icon(Heroicon::OutlinedPlus)
                     ->visible(fn () => $this->ownerRecord->isConverted())
