@@ -41,13 +41,4 @@ class DocumentRequest extends Model
             $this->update(['received_at' => now()]);
         }
     }
-
-    protected static function booted(): void
-    {
-        static::saved(function (DocumentRequest $request) {
-            if ($request->received_at) {
-                $request->lead->advanceByProgress();
-            }
-        });
-    }
 }

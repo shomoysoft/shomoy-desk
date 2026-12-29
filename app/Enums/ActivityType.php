@@ -13,6 +13,10 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     case Meeting = 'meeting';
     case Call = 'call';
     case WhatsApp = 'whatsapp';
+    case Messenger = 'messenger';
+    case OnlineMeeting = 'online_meeting';
+    case Email = 'email';
+    case Other = 'other';
     case Status = 'status';
     case Proposal = 'proposal';
     case Invoice = 'invoice';
@@ -24,9 +28,13 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     {
         return match ($this) {
             self::Note => 'Note',
-            self::Meeting => 'Meeting',
-            self::Call => 'Call',
+            self::Meeting => 'Physical Meeting',
+            self::Call => 'Phone Call',
             self::WhatsApp => 'WhatsApp',
+            self::Messenger => 'Facebook Messenger',
+            self::OnlineMeeting => 'Online Meeting',
+            self::Email => 'Email',
+            self::Other => 'Other',
             self::Status => 'Status Change',
             self::Proposal => 'Proposal',
             self::Invoice => 'Payment Request',
@@ -53,7 +61,9 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::Note => Heroicon::OutlinedPencilSquare,
             self::Meeting => Heroicon::OutlinedUserGroup,
             self::Call => Heroicon::OutlinedPhone,
-            self::WhatsApp => Heroicon::OutlinedChatBubbleLeftRight,
+            self::WhatsApp, self::Messenger, self::Other => Heroicon::OutlinedChatBubbleLeftRight,
+            self::OnlineMeeting => Heroicon::OutlinedVideoCamera,
+            self::Email => Heroicon::OutlinedEnvelope,
             self::Status => Heroicon::OutlinedCheckCircle,
             self::Proposal => Heroicon::OutlinedDocumentText,
             self::Invoice => Heroicon::OutlinedReceiptPercent,
@@ -66,7 +76,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     /** Types where we actually talked to the client or lead. */
     public static function contacts(): array
     {
-        return [self::Call, self::WhatsApp, self::Meeting];
+        return [self::Call, self::WhatsApp, self::Messenger, self::OnlineMeeting, self::Meeting, self::Email, self::Other];
     }
 
     /** Types a user can log by hand. */

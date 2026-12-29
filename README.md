@@ -9,7 +9,7 @@ Internal project & finance manager for Shomoysoft. Every project is a central re
 | Area | What it does |
 |---|---|
 | **Dashboard** | Projects / active / completed, total value, received, outstanding & overdue, 12-month revenue chart, payments due, recent projects |
-| **Leads** | Quick add, guided call form, document checklist, multi-photo upload, follow-up dates with a *Call today* list, stages (New → Contacted → Requirements Collected → Documents Received → Proposal Sent → Won / Lost). *Convert to client* creates the client and project and carries over requirements, files and history |
+| **Leads** | The CRM. A lead profile with tabs for Overview, Communications, Requirements, Documents and Proposals. Every call, chat or meeting is recorded with the next action and follow-up date. Statuses: New Lead → Contacted → Interested → Meeting Scheduled → Requirements Collected → Proposal Sent → Negotiation → Won / Lost, or Follow-up Later. *Convert to client* creates the project, reuses a matching client, and keeps all communications, requirements and documents |
 | **Call Guide** | Habits and questions to check before and after a call |
 | **Clients** | Company profile with all projects, payment history, documents and timeline |
 | **Projects** | `PRJ-2026-001` IDs, status pipeline (Lead → Proposal Sent → Approved → Payment Pending → In Progress → Review → Completed / Cancelled), value / received / outstanding, assignee & team |
@@ -23,7 +23,7 @@ Internal project & finance manager for Shomoysoft. Every project is a central re
 
 ## Typical flow
 
-Starting from a lead: **Leads → Quick add**, then **Log call** after every contact, then **Convert to client** and continue from step 3.
+Starting from a lead: **Leads → Quick add**, then **Add communication** after every contact and fill in **Requirements** as you learn more, then **Convert to client** and continue from step 3.
 
 1. **Clients → New client** (or create the client from inside the project form).
 2. **Projects → New project**, set the value.

@@ -37,6 +37,7 @@ class DocumentRequestsRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('name')
             ->defaultSort('id')
+            ->heading('Documents to ask for')
             ->emptyStateHeading('Nothing asked for yet')
             ->emptyStateDescription('Add the papers you need, such as a cash memo or monthly report.')
             ->columns([

@@ -11,6 +11,20 @@ use Illuminate\Support\Facades\DB;
 /** Turns a lead into a client with a project, handing over requirements, files and history. */
 class LeadConverter
 {
+    /** A client we already have with the same phone, WhatsApp number or email. */
+    public static function matchingClient(Lead $lead): ?Client
+    {
+        // The last ten digits, so 01711…, +880 1711… and 01711-… are the same number.
+        $digits = fn (?string $number) => mb_substr(preg_replace('/\D+/', '', (string) $number), -10);
+        $numbers = collect([$lead->phone, $lead->whatsapp])->map($digits)->filter(fn (string $number) => strlen($number) === 10);
+        $email = mb_strtolower((string) $lead->email);
+
+        return Client::query()->oldest('id')->get(['id', 'phone', 'email'])->first(
+            fn (Client $client) => $numbers->contains($digits($client->phone))
+                || ($email !== '' && mb_strtolower((string) $client->email) === $email),
+        );
+    }
+
     /**
      * @param  array{client_id?: int|string|null, company_name?: string|null, project_name: string, type?: string|null, total_value?: float|int|string|null}  $data
      */
@@ -34,6 +48,7 @@ class LeadConverter
                     'phone' => $current->phone,
                     'email' => $current->email,
                     'address' => $current->address,
+                    'notes' => $current->whatsapp ? "WhatsApp: {$current->whatsapp}" : null,
                 ]);
 
             $project = Project::create([

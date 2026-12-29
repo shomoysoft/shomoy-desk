@@ -19,41 +19,36 @@ use Illuminate\Support\Facades\DB;
 
 /** Someone who may become a client: contact details, requirements and the next follow-up. */
 #[Fillable([
-    'name', 'phone', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to', 'next_follow_up_date',
-    'business_name', 'business_type', 'branches', 'staff_count', 'software_users', 'current_process', 'current_software',
-    'problems', 'required_features', 'reports_used', 'budget', 'deadline', 'decision_maker', 'notes', 'lost_reason',
+    'name', 'phone', 'whatsapp', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to', 'next_follow_up_date',
+    'business_name', 'business_type', 'business_overview', 'current_process', 'problems', 'solution_needed',
+    'required_features', 'budget', 'deadline', 'observations', 'notes', 'lost_reason',
 ])]
 class Lead extends Model
 {
     /** @use HasFactory<LeadFactory> */
     use HasFactory;
 
-    /** Answers collected on the call, with the label used in summaries. */
+    /** What we learn about the business, with the label used on the profile and in summaries. */
     public const REQUIREMENTS = [
-        'business_name' => 'Business',
-        'business_type' => 'Business type',
-        'interest' => 'Interested in',
-        'branches' => 'Branches',
-        'staff_count' => 'Staff',
-        'software_users' => 'Software users',
-        'current_process' => 'Current process',
-        'current_software' => 'Current software',
-        'problems' => 'Main problems',
-        'required_features' => 'Required features',
-        'reports_used' => 'Reports needed',
+        'business_overview' => 'What the business does',
+        'current_process' => 'How they manage it now',
+        'problems' => 'Problems they are facing',
+        'solution_needed' => 'Solution they need',
+        'required_features' => 'Features they asked for',
         'budget' => 'Budget',
-        'deadline' => 'Deadline',
-        'decision_maker' => 'Decision maker',
+        'deadline' => 'Expected timeline',
+        'observations' => 'Our observations and recommendations',
     ];
 
     /** Answers that are for us only and never go into a message to the lead. */
-    private const INTERNAL = ['budget', 'decision_maker'];
+    private const INTERNAL = ['budget', 'observations'];
 
-    public const PROCESSES = [
-        'paper' => 'Paper / khata',
-        'excel' => 'Excel',
-        'software' => 'Existing software',
-        'mixed' => 'Mixed',
+    /** Any of these means the requirements have been collected. */
+    private const NEEDS = ['problems', 'solution_needed', 'required_features'];
+
+    /** Suggestions for the "interest" field; any free text is allowed. */
+    public const SERVICES = [
+        'Software Development', 'Web Application', 'Website', 'Mobile App', 'AI Solution', 'AI Automation', 'E-commerce',
     ];
 
     protected $attributes = [
@@ -86,6 +81,12 @@ class Lead extends Model
         return $this->belongsTo(Project::class);
     }
 
+    /** Proposals of the project this lead was converted to. */
+    public function proposals(): HasMany
+    {
+        return $this->hasMany(Proposal::class, 'project_id', 'project_id');
+    }
+
     public function documentRequests(): HasMany
     {
         return $this->hasMany(DocumentRequest::class);
@@ -101,6 +102,12 @@ class Lead extends Model
         return $this->hasMany(Activity::class);
     }
 
+    /** Conversations and notes, without the entries the system adds. */
+    public function communications(): HasMany
+    {
+        return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
+    }
+
     /** @param  Builder<Lead>  $query */
     public function scopeOpen(Builder $query): void
     {
@@ -108,13 +115,23 @@ class Lead extends Model
     }
 
     /**
-     * Open leads to call today, including the ones missed on earlier days.
+     * Open leads to contact today, including the ones missed on earlier days.
      *
      * @param  Builder<Lead>  $query
      */
     public function scopeDueForFollowUp(Builder $query): void
     {
         $query->open()->whereDate('next_follow_up_date', '<=', today());
+    }
+
+    /**
+     * Open leads with a follow-up planned after today.
+     *
+     * @param  Builder<Lead>  $query
+     */
+    public function scopeUpcomingFollowUp(Builder $query): void
+    {
+        $query->open()->whereDate('next_follow_up_date', '>', today());
     }
 
     public function label(): string
@@ -134,54 +151,34 @@ class Lead extends Model
 
     public function hasRequirements(): bool
     {
-        return filled($this->problems) || filled($this->required_features);
+        return collect(self::NEEDS)->contains(fn (string $field) => filled($this->{$field}));
     }
 
-    /**
-     * Save a contact with the lead: the answers, papers asked for, a timeline entry and the next step.
-     *
-     * @param  array<string, mixed>  $answers  Lead attributes collected during the contact
-     * @param  array<int, string>  $requestedDocuments  Names to add to the document checklist
-     */
+    /** Record a conversation and move the lead to its next follow-up and status. */
     public function logContact(
         ActivityType $type,
-        ?string $summary = null,
+        string $summary,
         ?CarbonInterface $nextFollowUp = null,
-        array $answers = [],
-        array $requestedDocuments = [],
-        bool $isLost = false,
+        ?string $clientNotes = null,
+        ?string $nextAction = null,
+        ?LeadStage $stage = null,
         ?string $lostReason = null,
+        ?CarbonInterface $at = null,
     ): void {
-        DB::transaction(function () use ($type, $summary, $nextFollowUp, $answers, $requestedDocuments, $isLost, $lostReason) {
-            $next = match (true) {
-                $isLost => 'Not interested'.($lostReason ? ": {$lostReason}" : ''),
-                $nextFollowUp !== null => 'Next follow-up: '.$nextFollowUp->format('d M Y'),
-                default => null,
-            };
+        // Talking to a new or lost lead makes it "Contacted" unless another status was chosen.
+        $stage ??= in_array($this->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $this->stage;
 
-            Activity::log(
-                implode(' · ', array_filter([$summary ?: 'Contacted '.$this->label(), $next])),
-                $type,
-                lead: $this,
-            );
+        DB::transaction(function () use ($type, $summary, $nextFollowUp, $clientNotes, $nextAction, $stage, $lostReason, $at) {
+            $this->activities()->create([
+                'type' => $type,
+                'description' => $summary,
+                'client_notes' => $clientNotes,
+                'next_action' => $nextAction,
+                'follow_up_date' => $stage->isOpen() ? $nextFollowUp : null,
+                'happened_at' => $at ?? now(),
+            ]);
 
-            $this->fill($answers);
-            $this->next_follow_up_date = $nextFollowUp;
-
-            if ($isLost) {
-                $this->fill(['stage' => LeadStage::Lost, 'lost_reason' => $lostReason])->save();
-
-                return;
-            }
-
-            // Talking to a lost lead again reopens it.
-            if (in_array($this->stage, [LeadStage::New, LeadStage::Lost], true)) {
-                $this->stage = LeadStage::Contacted;
-            }
-
-            $this->save();
-            $this->requestDocuments($requestedDocuments);
-            $this->advanceByProgress();
+            $this->update(['stage' => $stage, 'lost_reason' => $lostReason, 'next_follow_up_date' => $nextFollowUp]);
         });
     }
 
@@ -197,42 +194,42 @@ class Lead extends Model
      * Attach already stored files, with a single timeline entry for the whole batch.
      *
      * @param  array<string, string>  $files  Path on the private disk => original file name
+     * @param  string|null  $title  Name for the files; numbered when there are several
      */
-    public function attachFiles(array $files, ?DocumentRequest $request = null): void
-    {
-        DB::transaction(function () use ($files, $request) {
+    public function attachFiles(
+        array $files,
+        ?DocumentRequest $request = null,
+        DocumentCategory $category = DocumentCategory::ClientFile,
+        ?string $title = null,
+        ?string $description = null,
+    ): void {
+        $title = $title ?: $request?->name;
+
+        DB::transaction(function () use ($files, $request, $category, $title, $description) {
+            $number = 0;
+
             foreach ($files as $path => $name) {
+                $number++;
+
                 $this->documents()->create([
-                    'category' => DocumentCategory::ClientFile,
-                    'title' => mb_substr($request->name ?? pathinfo($name, PATHINFO_FILENAME), 0, 255),
+                    'category' => $category,
+                    'title' => $title
+                        ? mb_substr($title, 0, 245).(count($files) > 1 ? " ({$number})" : '')
+                        : mb_substr(pathinfo($name, PATHINFO_FILENAME), 0, 255),
+                    'description' => $description,
                     'file_path' => $path,
                     'file_name' => $name,
                 ]);
             }
 
             Activity::log(
-                count($files).' file(s) uploaded'.($request ? ": {$request->name}" : ''),
+                count($files).' file(s) uploaded: '.($title ?: $category->getLabel()),
                 ActivityType::Document,
                 lead: $this,
             );
 
             $request?->markReceived();
         });
-    }
-
-    /** Move forward to the stage the collected information proves. Never moves backwards. */
-    public function advanceByProgress(): void
-    {
-        if (! $this->hasRequirements()) {
-            return;
-        }
-
-        $allReceived = $this->documentRequests()->exists() && ! $this->documentRequests()->pending()->exists();
-        $stage = $allReceived ? LeadStage::DocumentsReceived : LeadStage::RequirementsCollected;
-
-        if ($this->stage->isOpen() && $this->stage->isBefore($stage)) {
-            $this->update(['stage' => $stage]);
-        }
     }
 
     /** Keep a converted lead in step with its project: proposal sent, won or lost. */
@@ -245,22 +242,20 @@ class Lead extends Model
         }
     }
 
-    /** The answers as "Label: value" lines, skipping empty ones. */
+    /** The requirements as "Label: value" lines, skipping empty ones. */
     public function requirementsSummary(bool $withInternal = true): string
     {
         return collect(self::REQUIREMENTS)
             ->when(! $withInternal, fn ($labels) => $labels->except(self::INTERNAL))
             ->filter(fn (string $label, string $field) => filled($this->{$field}))
-            ->map(fn (string $label, string $field) => "{$label}: ".($field === 'current_process'
-                ? (self::PROCESSES[$this->current_process] ?? $this->current_process)
-                : $this->{$field}))
+            ->map(fn (string $label, string $field) => "{$label}: {$this->{$field}}")
             ->implode("\n");
     }
 
     /** WhatsApp chat link; local numbers (01…) get the Bangladesh country code. */
     public function whatsappUrl(?string $message = null): string
     {
-        $number = preg_replace('/\D+/', '', $this->phone);
+        $number = preg_replace('/\D+/', '', $this->whatsapp ?: $this->phone);
         $number = preg_replace('/^00/', '', $number);
         $number = preg_replace('/^0(?=1\d{9}$)/', '880', $number);
 
@@ -284,6 +279,14 @@ class Lead extends Model
     protected static function booted(): void
     {
         static::saving(function (Lead $lead) {
+            // Writing down the first need moves an early lead forward, unless a status was chosen by hand.
+            $hadRequirements = collect(self::NEEDS)->contains(fn (string $field) => filled($lead->getOriginal($field)));
+
+            if ($lead->exists && ! $lead->isDirty('stage') && ! $hadRequirements && $lead->hasRequirements()
+                && $lead->stage->isBefore(LeadStage::RequirementsCollected)) {
+                $lead->stage = LeadStage::RequirementsCollected;
+            }
+
             if (! $lead->stage->isOpen()) {
                 $lead->next_follow_up_date = null;
             }
@@ -300,7 +303,11 @@ class Lead extends Model
 
         static::updated(function (Lead $lead) {
             if ($lead->wasChanged('stage')) {
-                Activity::log("Lead stage changed to {$lead->stage->getLabel()}", ActivityType::Status, lead: $lead);
+                Activity::log(
+                    "Lead status changed to {$lead->stage->getLabel()}".($lead->lost_reason ? ": {$lead->lost_reason}" : ''),
+                    ActivityType::Status,
+                    lead: $lead,
+                );
             }
         });
 

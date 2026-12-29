@@ -9,7 +9,7 @@ use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
 use Livewire\Attributes\On;
 
-/** The lead profile: requirements, contact, and tabs for papers, files and timeline. */
+/** The lead profile, with tabs for everything we know about the lead. */
 class ViewLead extends ViewRecord
 {
     protected static string $resource = LeadResource::class;
@@ -19,21 +19,31 @@ class ViewLead extends ViewRecord
         return $this->getRecord()->label();
     }
 
+    /** Status and follow-up stay visible on every tab. */
+    public function getSubheading(): string
+    {
+        $lead = $this->getRecord();
+
+        return $lead->stage->getLabel().($lead->next_follow_up_date
+            ? ' · '.($lead->isFollowUpOverdue() ? 'Overdue since ' : 'Follow-up ').$lead->next_follow_up_date->format('d M Y')
+            : '');
+    }
+
     protected function getHeaderActions(): array
     {
         return [
-            LeadActions::logCall()->after(fn () => $this->dispatch('lead-updated')),
-            LeadActions::uploadFiles(fn () => $this->getRecord())->color('gray')->after(fn () => $this->dispatch('lead-updated')),
-            LeadActions::whatsappSummary(),
+            LeadActions::addCommunication()->after(fn () => $this->dispatch('lead-updated')),
             LeadActions::convert(),
+            LeadActions::changeStatus()->after(fn () => $this->dispatch('lead-updated')),
             ActionGroup::make([
-                LeadActions::changeStage()->after(fn () => $this->dispatch('lead-updated')),
+                LeadActions::whatsappSummary(),
+                LeadActions::uploadFiles()->after(fn () => $this->dispatch('lead-updated')),
                 EditAction::make(),
             ])->button()->label('More')->color('gray'),
         ];
     }
 
-    /** The checklist and file tabs can move the stage forward. */
+    /** The tabs are separate components that can change the lead. */
     #[On('lead-updated')]
     public function refreshLead(): void
     {

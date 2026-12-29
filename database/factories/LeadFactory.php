@@ -28,7 +28,7 @@ class LeadFactory extends Factory
             'stage' => LeadStage::RequirementsCollected,
             'business_name' => fake()->company(),
             'business_type' => 'Wholesale shop',
-            'current_process' => 'paper',
+            'current_process' => 'Writes everything in a khata',
             'problems' => 'Due amounts are hard to track',
             'required_features' => 'Stock, sales and due tracking',
             'budget' => '50,000',

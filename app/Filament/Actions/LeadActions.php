@@ -3,24 +3,23 @@
 namespace App\Filament\Actions;
 
 use App\Enums\ActivityType;
+use App\Enums\DocumentCategory;
 use App\Enums\LeadStage;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\Client;
 use App\Models\Document;
-use App\Models\DocumentRequest;
 use App\Models\Lead;
 use App\Models\Project;
 use App\Services\LeadConverter;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -30,78 +29,61 @@ use Illuminate\Support\Carbon;
 /** Actions on a lead, shared by the lead page, the leads list and the dashboard. */
 class LeadActions
 {
-    /** The guided call form: questions, papers to ask for and the next follow-up. */
-    public static function logCall(): Action
+    /** Records a call, chat or meeting, and sets the next follow-up and status. */
+    public static function addCommunication(): Action
     {
-        return Action::make('logCall')
-            ->label('Log call')
+        return Action::make('addCommunication')
+            ->label('Add communication')
             ->icon(Heroicon::OutlinedPhone)
             ->color('success')
-            ->slideOver()
-            ->modalWidth(Width::ThreeExtraLarge)
-            ->modalHeading(fn (Lead $record) => "Call with {$record->label()}")
-            ->modalDescription('Fill this in during the call, or within five minutes of hanging up.')
-            ->modalSubmitActionLabel('Save call')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalHeading(fn (Lead $record) => "Communication with {$record->label()}")
+            ->modalSubmitActionLabel('Save')
             ->fillForm(fn (Lead $record) => [
-                ...$record->only(array_keys(Lead::REQUIREMENTS)),
-                'type' => ActivityType::Call,
-                'request_documents' => [],
+                'type' => ActivityType::Call->value,
+                'happened_at' => now(),
+                'stage' => in_array($record->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $record->stage,
             ])
-            ->schema([
-                ...LeadFields::questions(),
-                Section::make('6. Papers to ask for')
-                    ->schema([
-                        TagsInput::make('request_documents')
-                            ->hiddenLabel()
-                            ->suggestions(DocumentRequest::COMMON)
-                            ->placeholder('Cash memo, invoice, monthly report…')
-                            ->helperText('Added to the document checklist.')
-                            ->nestedRecursiveRules(['string', 'max:255']),
-                    ]),
-                Section::make('7. Finish')
-                    ->columns(2)
-                    ->schema([
-                        Select::make('type')->label('Contacted by')
-                            ->options(collect(ActivityType::contacts())->mapWithKeys(fn (ActivityType $type) => [$type->value => $type->getLabel()]))
-                            ->required()
-                            ->native(false),
-                        LeadFields::followUp()
-                            ->minDate(today())
-                            ->required(fn (Get $get, Lead $record) => ! $get('is_lost') && $record->stage !== LeadStage::Won)
-                            ->visible(fn (Get $get, Lead $record) => ! $get('is_lost') && $record->stage !== LeadStage::Won),
-                        Textarea::make('summary')->label('What was discussed')->rows(3)->maxLength(5000)->columnSpanFull(),
-                        Toggle::make('is_lost')->label('Not interested, close this lead')->live()
-                            ->visible(fn (Lead $record) => $record->stage !== LeadStage::Won),
-                        TextInput::make('lost_reason')->label('Why?')->placeholder('e.g. Budget too low')->maxLength(255)
-                            ->visible(fn (Get $get) => (bool) $get('is_lost')),
-                    ]),
+            ->schema(fn () => [
+                Grid::make(2)->schema([
+                    ...LeadFields::communication(),
+                    ...static::statusFields(),
+                    LeadFields::followUp('follow_up_date')
+                        ->minDate(today())
+                        ->required()
+                        ->visible(fn (Get $get) => (bool) static::stage($get('stage'))?->isOpen()),
+                ]),
             ])
             ->action(function (Lead $record, array $data): void {
-                $type = $data['type'];
-
                 $record->logContact(
-                    type: $type instanceof ActivityType ? $type : ActivityType::from($type),
-                    summary: $data['summary'] ?? null,
-                    nextFollowUp: filled($data['next_follow_up_date'] ?? null) ? Carbon::parse($data['next_follow_up_date']) : null,
-                    answers: Arr::only($data, array_keys(Lead::REQUIREMENTS)),
-                    requestedDocuments: $data['request_documents'] ?? [],
-                    isLost: (bool) ($data['is_lost'] ?? false),
+                    type: ActivityType::from($data['type']),
+                    summary: $data['description'],
+                    nextFollowUp: static::date($data['follow_up_date'] ?? null),
+                    clientNotes: $data['client_notes'] ?? null,
+                    nextAction: $data['next_action'] ?? null,
+                    stage: static::stage($data['stage']),
                     lostReason: $data['lost_reason'] ?? null,
+                    at: Carbon::parse($data['happened_at']),
                 );
 
-                $notification = Notification::make()->title('Call saved')->success();
+                Notification::make()->title('Communication saved')->success()->send();
+            });
+    }
 
-                if ($record->stage->isOpen()) {
-                    $notification
-                        ->body('Send the WhatsApp summary now so the client can confirm it.')
-                        ->actions([
-                            Action::make('whatsapp')->label('Send summary')->button()
-                                ->url($record->whatsappUrl($record->whatsappSummary()), shouldOpenInNewTab: true),
-                        ])
-                        ->persistent();
-                }
+    public static function updateRequirements(): Action
+    {
+        return Action::make('updateRequirements')
+            ->label('Update requirements')
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->slideOver()
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalSubmitActionLabel('Save')
+            ->fillForm(fn (Lead $record) => $record->only(array_keys(Lead::REQUIREMENTS)))
+            ->schema(fn () => [Grid::make(2)->schema(LeadFields::requirements())])
+            ->action(function (Lead $record, array $data): void {
+                $record->update(Arr::only($data, array_keys(Lead::REQUIREMENTS)));
 
-                $notification->send();
+                Notification::make()->title('Requirements saved')->success()->send();
             });
     }
 
@@ -125,25 +107,19 @@ class LeadActions
     }
 
     /** Upload many photos or files at once. */
-    public static function uploadFiles(Lead|\Closure $lead): Action
+    public static function uploadFiles(): Action
     {
         return Action::make('uploadFiles')
-            ->label('Upload files')
+            ->label('Upload documents')
             ->icon(Heroicon::OutlinedArrowUpTray)
-            ->modalHeading('Upload photos and files')
-            ->modalSubmitActionLabel('Save files')
-            ->schema(fn () => [
-                Select::make('document_request_id')
-                    ->label('What are these?')
-                    ->options(value($lead)->documentRequests()->orderBy('name')->pluck('name', 'id'))
-                    ->placeholder('Not on the checklist')
-                    ->helperText('Choosing an item marks it as received.')
-                    ->native(false),
+            ->modalHeading('Upload documents')
+            ->modalSubmitActionLabel('Save')
+            ->schema(fn (Lead $record) => [
                 FileUpload::make('files')
                     ->label('Photos / files')
                     ->multiple()
                     ->disk(Document::DISK)
-                    ->directory('leads/'.value($lead)->getKey())
+                    ->directory('leads/'.$record->getKey())
                     ->visibility('private')
                     ->storeFileNamesIn('file_names')
                     ->acceptedFileTypes([
@@ -156,30 +132,44 @@ class LeadActions
                     ->maxFiles(20)
                     ->helperText('Up to 20 photos, PDF, Word or Excel files, 12 MB each.')
                     ->required(),
+                Select::make('category')->options(DocumentCategory::forLeads())->required()->native(false),
+                TextInput::make('title')->label('Name')->placeholder('Leave empty to use the file name')->maxLength(240),
+                Textarea::make('description')->rows(2)->maxLength(1000),
+                Select::make('document_request_id')
+                    ->label('Checklist item')
+                    ->options($record->documentRequests()->pending()->orderBy('name')->pluck('name', 'id'))
+                    ->helperText('Choosing an item marks it as received.')
+                    ->native(false)
+                    ->visible($record->documentRequests()->pending()->exists()),
             ])
-            ->action(function (array $data) use ($lead): void {
-                $record = value($lead);
+            ->action(function (Lead $record, array $data): void {
                 $files = collect($data['files'])
                     ->mapWithKeys(fn (string $path) => [$path => $data['file_names'][$path] ?? basename($path)])
                     ->all();
 
-                $record->attachFiles($files, $record->documentRequests()->find($data['document_request_id'] ?? null));
+                $record->attachFiles(
+                    $files,
+                    request: $record->documentRequests()->find($data['document_request_id'] ?? null),
+                    category: DocumentCategory::from($data['category']),
+                    title: $data['title'] ?? null,
+                    description: $data['description'] ?? null,
+                );
 
                 Notification::make()->title(count($files).' file(s) saved')->success()->send();
             });
     }
 
-    /** Creates the client and project, then opens the project ready for a proposal. */
+    /** Creates the client and project, then opens the project ready for a proposal or payment request. */
     public static function convert(): Action
     {
         return Action::make('convert')
             ->label('Convert to client')
             ->icon(Heroicon::OutlinedArrowRightCircle)
             ->visible(fn (Lead $record) => ! $record->isConverted() && $record->stage !== LeadStage::Lost)
-            ->modalDescription('Requirements, files and history move to the new project.')
+            ->modalDescription('Creates a project for proposals, payment requests and receipts. Communications, requirements and documents are kept.')
             ->modalSubmitActionLabel('Convert')
             ->fillForm(fn (Lead $record) => [
-                'client_id' => $record->client_id ?? Client::where('phone', $record->phone)->value('id'),
+                'client_id' => LeadConverter::matchingClient($record)?->id,
                 'company_name' => $record->business_name ?: $record->name,
                 'project_name' => trim(($record->business_name ?: $record->name).' '.($record->interest ?: 'Software')),
                 'type' => $record->interest,
@@ -191,6 +181,7 @@ class LeadActions
                     ->options(fn () => Client::orderBy('company_name')->pluck('company_name', 'id'))
                     ->searchable()
                     ->placeholder('Create a new client')
+                    ->helperText('Selected for you when the phone, WhatsApp or email matches a client.')
                     ->live(),
                 TextInput::make('company_name')->label('Company / client name')->required()->maxLength(255)
                     ->visible(fn (Get $get) => blank($get('client_id'))),
@@ -206,17 +197,47 @@ class LeadActions
             });
     }
 
-    public static function changeStage(): Action
+    public static function changeStatus(): Action
     {
-        return Action::make('changeStage')
-            ->label('Change stage')
+        return Action::make('changeStatus')
+            ->label('Change status')
             ->icon(Heroicon::OutlinedArrowPath)
-            ->fillForm(fn (Lead $record) => ['stage' => $record->stage, 'lost_reason' => $record->lost_reason])
-            ->schema([
-                Select::make('stage')->options(LeadStage::class)->required()->native(false)->live(),
-                TextInput::make('lost_reason')->label('Why was it lost?')->maxLength(255)
-                    ->visible(fn (Get $get) => in_array($get('stage'), [LeadStage::Lost, LeadStage::Lost->value], true)),
+            ->color('gray')
+            ->fillForm(fn (Lead $record) => [
+                'stage' => $record->stage,
+                'lost_reason' => $record->lost_reason,
+                'follow_up_date' => $record->next_follow_up_date,
             ])
-            ->action(fn (Lead $record, array $data) => $record->update($data));
+            ->schema(fn () => [
+                ...static::statusFields(),
+                LeadFields::followUp('follow_up_date')
+                    ->required(fn (Get $get) => static::stage($get('stage')) === LeadStage::FollowUpLater)
+                    ->visible(fn (Get $get) => (bool) static::stage($get('stage'))?->isOpen()),
+            ])
+            ->action(fn (Lead $record, array $data) => $record->update([
+                'stage' => $data['stage'],
+                'lost_reason' => $data['lost_reason'] ?? null,
+                'next_follow_up_date' => $data['follow_up_date'] ?? null,
+            ]));
+    }
+
+    /** @return array<int, Component> */
+    private static function statusFields(): array
+    {
+        return [
+            Select::make('stage')->label('Lead status')->options(LeadStage::class)->required()->native(false)->live(),
+            TextInput::make('lost_reason')->label('Why was it lost?')->placeholder('e.g. Budget too low')->maxLength(255)
+                ->visible(fn (Get $get) => static::stage($get('stage')) === LeadStage::Lost),
+        ];
+    }
+
+    private static function stage(LeadStage|string|null $stage): ?LeadStage
+    {
+        return is_string($stage) ? LeadStage::tryFrom($stage) : $stage;
+    }
+
+    private static function date(?string $date): ?Carbon
+    {
+        return filled($date) ? Carbon::parse($date) : null;
     }
 }

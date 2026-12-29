@@ -9,7 +9,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** One entry in a project / client timeline. */
-#[Fillable(['client_id', 'project_id', 'lead_id', 'user_id', 'type', 'description', 'happened_at'])]
+#[Fillable([
+    'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'description', 'client_notes', 'next_action',
+    'follow_up_date', 'happened_at',
+])]
 class Activity extends Model
 {
     protected function casts(): array
@@ -17,6 +20,7 @@ class Activity extends Model
         return [
             'type' => ActivityType::class,
             'happened_at' => 'datetime',
+            'follow_up_date' => 'date',
         ];
     }
 
@@ -38,6 +42,16 @@ class Activity extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** What the client said and what was agreed, for timelines that show one line per entry. */
+    public function outcome(): ?string
+    {
+        return implode(' · ', array_filter([
+            $this->client_notes ? "Client: {$this->client_notes}" : null,
+            $this->next_action ? "Next: {$this->next_action}" : null,
+            $this->follow_up_date ? 'Follow-up: '.$this->follow_up_date->format('d M Y') : null,
+        ])) ?: null;
     }
 
     public static function log(
@@ -73,6 +87,17 @@ class Activity extends Model
 
             if ($activity->project_id && ! $activity->client_id) {
                 $activity->client_id = Project::whereKey($activity->project_id)->value('client_id');
+            }
+        });
+
+        // Correcting the date on the latest conversation also moves the lead's follow-up.
+        static::updated(function (Activity $activity) {
+            if (! $activity->lead || ! $activity->wasChanged('follow_up_date')) {
+                return;
+            }
+
+            if ($activity->lead->communications()->latest('happened_at')->latest('id')->first()?->is($activity)) {
+                $activity->lead->update(['next_follow_up_date' => $activity->follow_up_date]);
             }
         });
     }

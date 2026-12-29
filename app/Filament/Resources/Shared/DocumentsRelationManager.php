@@ -54,6 +54,7 @@ class DocumentsRelationManager extends RelationManager
                 ->default(DocumentCategory::ProjectDocument)
                 ->required()
                 ->native(false),
+            TextInput::make('description')->maxLength(1000)->columnSpanFull(),
             FileUpload::make('file_path')
                 ->label('File')
                 ->disk(Document::DISK)
@@ -99,6 +100,7 @@ class DocumentsRelationManager extends RelationManager
                     ->description(fn (Document $record) => $record->file_name)
                     ->url(fn (Document $record) => $record->viewUrl(), shouldOpenInNewTab: true),
                 TextColumn::make('category')->badge(),
+                TextColumn::make('description')->placeholder('—')->wrap()->searchable()->toggleable(),
                 TextColumn::make('project.code')->label('Project')->placeholder('—')->visible($showOwner)
                     ->description(fn (Document $record) => $record->client?->company_name ?? ($record->lead ? "Lead: {$record->lead->label()}" : null)),
                 TextColumn::make('size')->formatStateUsing(fn (Document $record) => $record->humanSize())->toggleable(),

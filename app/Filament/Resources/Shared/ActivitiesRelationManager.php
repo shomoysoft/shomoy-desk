@@ -17,7 +17,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-/** Timeline of everything that happened on a project / client / lead, newest first. */
+/** Timeline of everything that happened on a project / client, newest first. */
 class ActivitiesRelationManager extends RelationManager
 {
     protected static string $relationship = 'activities';
@@ -50,7 +50,10 @@ class ActivitiesRelationManager extends RelationManager
                 TextColumn::make('type')->badge(),
                 TextColumn::make('description')->wrap()
                     // On a client timeline, show which project the entry belongs to.
-                    ->description(fn (Activity $record) => $this->ownerRecord instanceof Client ? $record->project?->code : null),
+                    ->description(fn (Activity $record) => implode(' · ', array_filter([
+                        $this->ownerRecord instanceof Client ? $record->project?->code : null,
+                        $record->outcome(),
+                    ])) ?: null),
                 TextColumn::make('user.name')->label('By')->placeholder('System')->toggleable(),
             ])
             ->filters([

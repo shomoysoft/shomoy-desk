@@ -30,27 +30,27 @@ class CallGuide extends Page
             Section::make('1. Write it down during the call')
                 ->icon(Heroicon::OutlinedPencilSquare)
                 ->schema([
-                    Text::make('Open the lead and press "Log call" while you talk. If you can\'t, fill it in within five minutes of hanging up.'),
+                    Text::make('Open the lead and press "Add communication" while you talk. If you can\'t, fill it in within five minutes of hanging up.'),
                 ]),
             Section::make('2. Send a WhatsApp summary afterwards')
                 ->icon(Heroicon::OutlinedChatBubbleLeftRight)
                 ->schema([
-                    Text::make('Press "WhatsApp summary" on the lead. It writes what they need and which papers are missing. The client can correct mistakes, and you get a written record.'),
+                    Text::make('Press "WhatsApp summary" on the lead. It writes what we understood and which papers are missing. The client can correct mistakes, and you get a written record.'),
                 ]),
             Section::make('3. Never end a call without a next follow-up date')
                 ->icon(Heroicon::OutlinedCalendarDays)
                 ->schema([
-                    Text::make('Agree the date with the client before you hang up. The lead then shows up under "Call today" on that day.'),
+                    Text::make('Agree the date with the client before you hang up. The lead then shows up under "Follow-ups" on the dashboard.'),
                 ]),
             Section::make('Questions to ask')
                 ->icon(Heroicon::OutlinedQuestionMarkCircle)
                 ->schema([
                     UnorderedList::make([
                         'What does the business do? How many branches and staff?',
-                        'How many people will use the software?',
+                        'How does a normal day work: who writes what, and where?',
                         'Are records kept on paper, in Excel or in other software?',
-                        'What are the two or three main problems to fix?',
-                        'Which features are a must?',
+                        'What goes wrong or takes too much time?',
+                        'If this worked well, what would be different?',
                         'Which reports do you use or want?',
                         'What is the budget, and when do you need it?',
                         'Who makes the final decision?',
