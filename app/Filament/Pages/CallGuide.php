@@ -36,7 +36,7 @@ class CallGuide extends Page
             Section::make('1. Write it down during the call')
                 ->icon(Heroicon::OutlinedPencilSquare)
                 ->schema([
-                    Text::make('Open the lead and press "Add communication" while you talk. If you can\'t, fill it in within five minutes of hanging up.'),
+                    Text::make('Open the lead and press "Add interaction" while you talk. If you can\'t, fill it in within five minutes of hanging up.'),
                 ]),
             Section::make('2. Send a WhatsApp summary afterwards')
                 ->icon(Heroicon::OutlinedChatBubbleLeftRight)
@@ -46,7 +46,7 @@ class CallGuide extends Page
             Section::make('3. Never end a call without a next follow-up date')
                 ->icon(Heroicon::OutlinedCalendarDays)
                 ->schema([
-                    Text::make('Agree the date with the client before you hang up. The lead then shows up under "Follow-ups" on the dashboard.'),
+                    Text::make('Agree the date with the client before you hang up. The lead then shows up under "Lead follow-ups" on the dashboard.'),
                 ]),
             Section::make('Questions to ask')
                 ->icon(Heroicon::OutlinedQuestionMarkCircle)

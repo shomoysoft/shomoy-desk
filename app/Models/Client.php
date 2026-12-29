@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\ClientStatus;
+use App\Models\Concerns\IsBusiness;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -10,12 +12,50 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Facades\DB;
 
-#[Fillable(['company_name', 'contact_person', 'designation', 'phone', 'email', 'address', 'website', 'notes', 'assigned_to'])]
+#[Fillable([
+    'company_name', 'business_type', 'status', 'contact_person', 'designation', 'phone', 'email', 'address', 'website', 'notes',
+    'assigned_to',
+])]
 class Client extends Model
 {
     /** @use HasFactory<ClientFactory> */
     use HasFactory;
+
+    use IsBusiness;
+
+    protected $attributes = [
+        'status' => 'active',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'status' => ClientStatus::class,
+        ];
+    }
+
+    public static function contactColumns(): array
+    {
+        return ['contact_person' => 'name', 'designation' => 'designation', 'phone' => 'phone', 'email' => 'email'];
+    }
+
+    public function businessName(): string
+    {
+        return $this->company_name;
+    }
+
+    public function storageFolder(): string
+    {
+        return 'clients/'.$this->getKey();
+    }
+
+    /** The leads that became this client. */
+    public function leads(): HasMany
+    {
+        return $this->hasMany(Lead::class);
+    }
 
     public function assignee(): BelongsTo
     {
@@ -42,9 +82,32 @@ class Client extends Model
         return $this->hasMany(Document::class);
     }
 
-    public function activities(): HasMany
+    /**
+     * Record a conversation. A follow-up date becomes an activity for the person who wrote it down.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @param  array<int, int|string>  $contactIds
+     * @param  array<string, string>  $files  Path on the private disk => original file name
+     */
+    public function logInteraction(array $attributes, array $contactIds = [], array $files = []): Activity
     {
-        return $this->hasMany(Activity::class);
+        return DB::transaction(function () use ($attributes, $contactIds, $files) {
+            $interaction = $this->recordInteraction($attributes, $contactIds, $files);
+
+            if ($interaction->follow_up_date) {
+                $people = $interaction->contacts()->get();
+
+                $this->tasks()->create([
+                    'title' => mb_substr($interaction->next_action ?: 'Follow up: '.$interaction->title(), 0, 255),
+                    'due_at' => $interaction->follow_up_date->copy()->setTime(23, 59),
+                    'assigned_to' => $interaction->user_id,
+                    'contact_id' => $people->count() === 1 ? $people->first()->id : null,
+                    'activity_id' => $interaction->id,
+                ]);
+            }
+
+            return $interaction;
+        });
     }
 
     /**
@@ -77,5 +140,11 @@ class Client extends Model
             "Client {$client->company_name} added",
             client: $client,
         ));
+
+        // The database refuses to delete a client that has activities or requirements, or people we talked to.
+        static::deleting(function (Client $client) {
+            $client->contacts()->whereNotNull('lead_id')->update(['client_id' => null]);
+            $client->contacts()->delete();
+        });
     }
 }

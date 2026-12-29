@@ -187,7 +187,7 @@ class RolePermissionTest extends TestCase
             ->assertDontSee('৳')->assertDontSee('Payment history');
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->assertActionVisible('addCommunication')
+            ->assertActionVisible('addInteraction')
             ->assertActionHidden('convert')
             ->assertDontSee('Proposals');
     }
@@ -218,7 +218,7 @@ class RolePermissionTest extends TestCase
         Client::query()->update(['assigned_to' => auth()->id()]);
 
         Livewire::test(ViewLead::class, ['record' => Lead::first()->getRouteKey()])
-            ->assertActionHidden('addCommunication')
+            ->assertActionHidden('addInteraction')
             ->assertActionHidden('changeStatus')
             ->assertActionHidden('uploadFiles')
             ->assertActionHidden('convert')

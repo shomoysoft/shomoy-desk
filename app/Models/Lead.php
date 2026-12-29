@@ -7,6 +7,9 @@ use App\Enums\DocumentCategory;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Enums\ProjectStatus;
+use App\Enums\RequirementStatus;
+use App\Models\Concerns\IsBusiness;
+use App\Support\PhoneNumber;
 use Carbon\CarbonInterface;
 use Database\Factories\LeadFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -20,13 +23,17 @@ use Illuminate\Support\Facades\DB;
 /** Someone who may become a client: contact details, requirements and the next follow-up. */
 #[Fillable([
     'name', 'phone', 'whatsapp', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to', 'next_follow_up_date',
-    'business_name', 'business_type', 'business_overview', 'current_process', 'problems', 'solution_needed',
+    'business_name', 'business_type', 'website', 'business_overview', 'current_process', 'problems', 'solution_needed',
     'required_features', 'budget', 'deadline', 'observations', 'notes', 'lost_reason',
 ])]
 class Lead extends Model
 {
     /** @use HasFactory<LeadFactory> */
     use HasFactory;
+
+    use IsBusiness {
+        nextFollowUpAt as private nextTaskDueAt;
+    }
 
     /** What we learn about the business, with the label used on the profile and in summaries. */
     public const REQUIREMENTS = [
@@ -97,17 +104,6 @@ class Lead extends Model
         return $this->hasMany(Document::class);
     }
 
-    public function activities(): HasMany
-    {
-        return $this->hasMany(Activity::class);
-    }
-
-    /** Conversations and notes, without the entries the system adds. */
-    public function communications(): HasMany
-    {
-        return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
-    }
-
     /**
      * Employees see only the leads assigned to them; admins see all.
      *
@@ -156,6 +152,27 @@ class Lead extends Model
         return $this->business_name ? "{$this->name} ({$this->business_name})" : $this->name;
     }
 
+    public static function contactColumns(): array
+    {
+        return ['name' => 'name', 'phone' => 'phone', 'whatsapp' => 'whatsapp', 'email' => 'email'];
+    }
+
+    public function businessName(): string
+    {
+        return $this->business_name ?: $this->name;
+    }
+
+    public function storageFolder(): string
+    {
+        return 'leads/'.$this->getKey();
+    }
+
+    /** The follow-up date of the lead or its first open activity, whichever is earlier. */
+    public function nextFollowUpAt(): ?CarbonInterface
+    {
+        return collect([$this->next_follow_up_date, $this->nextTaskDueAt()])->filter()->sort()->first();
+    }
+
     public function isConverted(): bool
     {
         return $this->project_id !== null;
@@ -171,7 +188,13 @@ class Lead extends Model
         return collect(self::NEEDS)->contains(fn (string $field) => filled($this->{$field}));
     }
 
-    /** Record a conversation and move the lead to its next follow-up and status. */
+    /**
+     * Record a conversation and move the lead to its next follow-up and status.
+     *
+     * @param  array<string, mixed>  $details  More about the interaction: subject, direction, our_questions, decisions
+     * @param  array<int, int|string>  $contactIds  Who took part
+     * @param  array<string, string>  $files  Path on the private disk => original file name
+     */
     public function logContact(
         ActivityType $type,
         string $summary,
@@ -181,19 +204,23 @@ class Lead extends Model
         ?LeadStage $stage = null,
         ?string $lostReason = null,
         ?CarbonInterface $at = null,
+        array $details = [],
+        array $contactIds = [],
+        array $files = [],
     ): void {
         // Talking to a new or lost lead makes it "Contacted" unless another status was chosen.
         $stage ??= in_array($this->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $this->stage;
 
-        DB::transaction(function () use ($type, $summary, $nextFollowUp, $clientNotes, $nextAction, $stage, $lostReason, $at) {
-            $this->activities()->create([
+        DB::transaction(function () use ($type, $summary, $nextFollowUp, $clientNotes, $nextAction, $stage, $lostReason, $at, $details, $contactIds, $files) {
+            $this->recordInteraction([
+                ...$details,
                 'type' => $type,
                 'description' => $summary,
                 'client_notes' => $clientNotes,
                 'next_action' => $nextAction,
                 'follow_up_date' => $stage->isOpen() ? $nextFollowUp : null,
                 'happened_at' => $at ?? now(),
-            ]);
+            ], $contactIds, $files);
 
             $this->update(['stage' => $stage, 'lost_reason' => $lostReason, 'next_follow_up_date' => $nextFollowUp]);
         });
@@ -260,23 +287,32 @@ class Lead extends Model
     }
 
     /** The requirements as "Label: value" lines, skipping empty ones. */
-    public function requirementsSummary(bool $withInternal = true): string
+    public function requirementsSummary(bool $withInternal = true, bool $withItems = true): string
     {
         return collect(self::REQUIREMENTS)
             ->when(! $withInternal, fn ($labels) => $labels->except(self::INTERNAL))
             ->filter(fn (string $label, string $field) => filled($this->{$field}))
             ->map(fn (string $label, string $field) => "{$label}: {$this->{$field}}")
+            ->when($withItems ? $this->requirementTitles() : '', fn ($lines, string $titles) => $lines->push("Requirements:\n{$titles}"))
             ->implode("\n");
     }
 
-    /** WhatsApp chat link; local numbers (01…) get the Bangladesh country code. */
+    /** The features they asked for, as a starting point for a proposal. */
+    public function proposalScope(): ?string
+    {
+        return implode("\n", array_filter([$this->required_features, $this->requirementTitles()])) ?: null;
+    }
+
+    private function requirementTitles(): string
+    {
+        return $this->requirements()->where('status', '!=', RequirementStatus::Rejected)->oldest('id')->pluck('title')
+            ->map(fn (string $title) => "• {$title}")
+            ->implode("\n");
+    }
+
     public function whatsappUrl(?string $message = null): string
     {
-        $number = preg_replace('/\D+/', '', $this->whatsapp ?: $this->phone);
-        $number = preg_replace('/^00/', '', $number);
-        $number = preg_replace('/^0(?=1\d{9}$)/', '880', $number);
-
-        return "https://wa.me/{$number}".($message ? '?text='.rawurlencode($message) : '');
+        return PhoneNumber::whatsappUrl($this->whatsapp ?: $this->phone, $message);
     }
 
     /** Message asking the lead to confirm what we understood and send the missing papers. */
@@ -339,6 +375,12 @@ class Lead extends Model
         static::deleting(function (Lead $lead) {
             $lead->documents()->whereNull('client_id')->get()->each->delete();
             $lead->activities()->whereNull('client_id')->delete();
+            $lead->tasks()->whereNull('client_id')->delete();
+            $lead->requirements()->whereNull('client_id')->delete();
+
+            // Conversations handed over to the client still name these people.
+            $contacts = $lead->contacts()->whereNull('client_id');
+            $lead->client_id ? $contacts->update(['client_id' => $lead->client_id]) : $contacts->delete();
         });
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Models\Lead;
@@ -16,7 +17,7 @@ class FollowUps extends TableWidget
 
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?string $heading = 'Follow-ups';
+    protected static ?string $heading = 'Lead follow-ups';
 
     public static function canView(): bool
     {
@@ -47,7 +48,7 @@ class FollowUps extends TableWidget
             ])
             ->recordUrl(fn (Lead $record) => LeadResource::getUrl('view', ['record' => $record]))
             ->recordActions([
-                LeadActions::addCommunication()->iconButton()->tooltip('Add communication'),
+                InteractionActions::add()->iconButton()->tooltip('Add interaction'),
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
             ]);
     }

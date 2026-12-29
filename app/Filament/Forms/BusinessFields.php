@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Filament\Forms;
+
+use App\Enums\ActivityType;
+use App\Enums\ContactRole;
+use App\Enums\InteractionDirection;
+use App\Enums\Priority;
+use App\Enums\RequirementStatus;
+use App\Enums\TaskStatus;
+use App\Models\Activity;
+use App\Models\Client;
+use App\Models\Contact;
+use App\Models\Lead;
+use App\Models\Requirement;
+use App\Models\Task;
+use App\Models\User;
+use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+
+/** Form fields for the contacts, interactions, activities and requirements of a lead or client. */
+class BusinessFields
+{
+    /** @return array<int, Component> */
+    public static function contact(Lead|Client $business, ?Contact $contact = null): array
+    {
+        $isPrimary = $contact && $contact->is($business->primaryContact);
+
+        return [
+            ...static::newContact(),
+            Select::make('role')->label('Contact role')->options(ContactRole::class)->native(false),
+            Select::make('preferred_channel')->label('Prefers')->options(ActivityType::channels())->placeholder('No preference')->native(false),
+            Textarea::make('notes')->rows(2)->maxLength(10000)->columnSpanFull(),
+            Toggle::make('is_primary')->label('Primary contact')->live()
+                ->default(! $business->primary_contact_id)
+                ->disabled($isPrimary)
+                ->helperText($isPrimary ? 'To change this, make another contact the primary one.' : null)
+                ->columnSpanFull(),
+        ];
+    }
+
+    /** Just enough to add someone while recording a conversation. @return array<int, Component> */
+    public static function newContact(): array
+    {
+        return [
+            TextInput::make('name')->label('Full name')->required()->maxLength(255),
+            TextInput::make('designation')->placeholder('e.g. Operations Manager')->maxLength(255),
+            TextInput::make('phone')->label('Phone number')->tel()->maxLength(30)
+                // Every lead has a phone number, copied from its primary contact.
+                ->required(fn (Get $get) => (bool) $get('is_primary'))
+                ->validationMessages(['required' => 'The primary contact needs a phone number.']),
+            TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
+            TextInput::make('email')->email()->maxLength(255),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    public static function interaction(Lead|Client $business, ?Activity $interaction = null): array
+    {
+        return [
+            Select::make('type')->label('Communication type')->options(ActivityType::manual())->required()->native(false)->live(),
+            DateTimePicker::make('happened_at')->label('Date and time')->required()->native(false)->seconds(false)
+                ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
+            Select::make('contact_ids')->label('Contact persons')->multiple()->searchable()
+                ->options(fn () => static::contactOptions($business, $interaction?->contacts()->pluck('contacts.id')->all() ?? []))
+                ->createOptionForm(static::newContact())
+                ->createOptionModalHeading('New contact')
+                ->createOptionUsing(fn (array $data) => $business->contacts()->create($data)->getKey())
+                ->helperText('Everyone who took part. Press + to add someone new.')
+                ->columnSpanFull(),
+            TextInput::make('subject')->placeholder('e.g. Inventory calculation')->maxLength(255),
+            Select::make('direction')->options(InteractionDirection::class)->native(false)
+                ->visible(fn (Get $get) => (bool) static::type($get('type'))?->hasDirection()),
+            Textarea::make('description')->label('Discussion details')->rows(4)->required()->maxLength(10000)->columnSpanFull(),
+            TextInput::make('next_action')->label('Next action')->placeholder('e.g. Send demo video')->maxLength(500)->columnSpanFull(),
+        ];
+    }
+
+    /** The parts of an interaction that are not always needed. */
+    public static function interactionDetails(Lead|Client $business, ?Activity $interaction = null): Section
+    {
+        return Section::make('Questions, decisions and attachments')
+            ->collapsible()
+            ->collapsed(! $interaction?->client_notes && ! $interaction?->our_questions && ! $interaction?->decisions)
+            ->columnSpanFull()
+            ->schema([
+                Textarea::make('client_notes')->label('Questions and concerns of the client')->rows(2)->maxLength(10000),
+                Textarea::make('our_questions')->label('Questions we asked')->rows(2)->maxLength(10000),
+                Textarea::make('decisions')->label('Decisions and agreements')->rows(2)->maxLength(10000),
+                FilesUpload::make($business->storageFolder())->label('Attachments'),
+            ]);
+    }
+
+    /** @return array<int, Component> */
+    public static function task(Lead|Client $business, ?Task $task = null): array
+    {
+        return [
+            TextInput::make('title')->label('What needs to be done')->placeholder('e.g. Ask for the inventory records')
+                ->required()->maxLength(255)->columnSpanFull(),
+            DateTimePicker::make('due_at')->label('Due')->required()->native(false)->seconds(false)->displayFormat('d M Y, h:i A')
+                ->default(now()->addDay()->setTime(17, 0)),
+            Select::make('assigned_to')->label('Assigned to')->required()->searchable()
+                ->options(fn () => User::where('is_active', true)->orWhere('id', $task?->assigned_to)->orderBy('name')->pluck('name', 'id'))
+                ->default(auth()->id()),
+            static::priority(),
+            Select::make('status')->options(TaskStatus::class)->default(TaskStatus::Pending)->required()->native(false)->live(),
+            Textarea::make('description')->rows(3)->maxLength(10000)->columnSpanFull(),
+            static::contactPerson($business, $task?->contact_id),
+            static::interactionSelect($business)->label('Related interaction'),
+            static::completionNotes(),
+        ];
+    }
+
+    public static function completionNotes(): Textarea
+    {
+        return Textarea::make('completion_notes')->rows(3)->maxLength(10000)->columnSpanFull()
+            ->placeholder('What was the result?')
+            ->visible(fn (Get $get) => in_array($get('status'), [TaskStatus::Completed, TaskStatus::Completed->value], true));
+    }
+
+    /** @return array<int, Component> */
+    public static function requirement(Lead|Client $business, ?Requirement $requirement = null): array
+    {
+        return [
+            TextInput::make('title')->placeholder('e.g. Sells in both KG and square feet')->required()->maxLength(255)->columnSpanFull(),
+            Textarea::make('description')->rows(3)->maxLength(10000)->columnSpanFull(),
+            TextInput::make('category')->datalist(Requirement::CATEGORIES)->maxLength(255),
+            static::priority(),
+            Select::make('status')->options(RequirementStatus::class)->default(RequirementStatus::New)->required()->native(false),
+            static::contactPerson($business, $requirement?->contact_id)->label('Told by'),
+            static::interactionSelect($business)->label('Source interaction')->columnSpanFull(),
+            Textarea::make('notes')->label('Internal notes')->rows(2)->maxLength(10000)->columnSpanFull(),
+        ];
+    }
+
+    public static function type(ActivityType|string|null $type): ?ActivityType
+    {
+        return is_string($type) ? ActivityType::tryFrom($type) : $type;
+    }
+
+    private static function priority(): Select
+    {
+        return Select::make('priority')->options(Priority::class)->default(Priority::Medium)->required()->native(false);
+    }
+
+    private static function contactPerson(Lead|Client $business, ?int $selected): Select
+    {
+        return Select::make('contact_id')->label('Related contact')->searchable()
+            ->options(fn () => static::contactOptions($business, array_filter([$selected])));
+    }
+
+    private static function interactionSelect(Lead|Client $business): Select
+    {
+        return Select::make('activity_id')->searchable()
+            ->options(fn () => $business->communications()->latest('happened_at')->get()
+                ->mapWithKeys(fn (Activity $interaction) => [$interaction->id => $interaction->happened_at->format('d M Y').' · '.$interaction->title()]));
+    }
+
+    /**
+     * Active contacts, and those already chosen even when they are inactive now.
+     *
+     * @param  array<int, int>  $selected
+     * @return array<int, string>
+     */
+    private static function contactOptions(Lead|Client $business, array $selected = []): array
+    {
+        return $business->contacts()->active()->get()
+            ->merge(Contact::findMany($selected))
+            ->sortBy('name')
+            ->mapWithKeys(fn (Contact $contact) => [$contact->id => $contact->label()])
+            ->all();
+    }
+}

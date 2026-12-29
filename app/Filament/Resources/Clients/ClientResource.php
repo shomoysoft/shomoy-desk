@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Clients;
 
+use App\Enums\ClientStatus;
 use App\Enums\ProjectStatus;
 use App\Filament\Actions\AssignAction;
 use App\Filament\Forms\LeadFields;
@@ -13,17 +14,24 @@ use App\Filament\Resources\Clients\RelationManagers\PaymentsRelationManager;
 use App\Filament\Resources\Clients\RelationManagers\ProjectsRelationManager;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Shared\ActivitiesRelationManager;
+use App\Filament\Resources\Shared\BusinessProfile;
 use App\Filament\Resources\Shared\DocumentsRelationManager;
 use App\Models\Client;
+use App\Models\Lead;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -52,7 +60,7 @@ class ClientResource extends Resource
 
     public static function getGloballySearchableAttributes(): array
     {
-        return ['company_name', 'contact_person', 'phone', 'email'];
+        return ['company_name', 'contact_person', 'phone', 'email', 'contacts.name', 'contacts.phone'];
     }
 
     public static function getGlobalSearchResultDetails(Model $record): array
@@ -63,47 +71,95 @@ class ClientResource extends Resource
     /** Form fields, also reused for "create client" inside the project form. */
     public static function formFields(): array
     {
+        return [...static::businessFields(), ...static::contactFields()];
+    }
+
+    /** @return array<int, Component> */
+    private static function businessFields(): array
+    {
         return [
             TextInput::make('company_name')->label('Company / client name')->required()->maxLength(255),
+            TextInput::make('business_type')->placeholder('e.g. Metal sheet cutting')->maxLength(255),
+            TextInput::make('website')->url()->placeholder('https://')->maxLength(255)->columnSpanFull(),
+            Textarea::make('address')->rows(2)->maxLength(500)->columnSpanFull(),
+            Textarea::make('notes')->rows(3)->columnSpanFull(),
+        ];
+    }
+
+    /** The primary contact; everyone else is added under Contacts. @return array<int, Component> */
+    private static function contactFields(): array
+    {
+        return [
             TextInput::make('contact_person')->maxLength(255),
             TextInput::make('designation')->placeholder('e.g. Managing Director')->maxLength(255),
             TextInput::make('phone')->tel()->maxLength(30),
             TextInput::make('email')->email()->maxLength(255),
-            TextInput::make('website')->url()->placeholder('https://')->maxLength(255),
-            Textarea::make('address')->rows(2)->maxLength(500)->columnSpanFull(),
-            Textarea::make('notes')->rows(3)->columnSpanFull(),
         ];
     }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Client details')->columns(2)->schema([
-                ...static::formFields(),
+            Section::make('Business')->columns(2)->schema([
+                ...static::businessFields(),
+                Select::make('status')->options(ClientStatus::class)->default(ClientStatus::Active)->required()->native(false),
                 LeadFields::assignee()->helperText('Employees see only the clients assigned to them.'),
             ])->columnSpanFull(),
+            Section::make('Primary contact')->description('Add other people under Contacts on the client.')->columns(2)
+                ->schema(static::contactFields())->columnSpanFull(),
         ]);
     }
 
+    /** The client profile: everything about one client, in tabs. */
     public static function infolist(Schema $schema): Schema
     {
+        $tab = fn (string $label, Heroicon $icon, string $manager) => Tab::make($label)->icon($icon)
+            ->visible(fn (Client $record) => $manager::canViewForRecord($record, ViewClient::class))
+            ->schema([BusinessProfile::panel($manager, ViewClient::class)]);
+
         return $schema
-            ->columns(3)
+            ->columns(1)
             ->components([
-                Section::make('Client')
-                    ->columnSpan(2)
+                Tabs::make('Client')
+                    ->contained(false)
+                    ->persistTabInQueryString()
+                    ->tabs([
+                        Tab::make('Overview')->icon(Heroicon::OutlinedBuildingOffice2)->columns(['lg' => 3])->schema(static::overview()),
+                        ...BusinessProfile::tabs(ViewClient::class, [static::firstConversations()]),
+                        $tab('Documents', Heroicon::OutlinedPaperClip, DocumentsRelationManager::class)
+                            ->badge(fn (Client $record) => DocumentsRelationManager::getBadge($record, ViewClient::class)),
+                        $tab('Projects', Heroicon::OutlinedBriefcase, ProjectsRelationManager::class),
+                        $tab('Payment history', Heroicon::OutlinedBanknotes, PaymentsRelationManager::class),
+                        $tab('Timeline', Heroicon::OutlinedClock, ActivitiesRelationManager::class),
+                    ]),
+            ]);
+    }
+
+    /** @return array<int, Component> */
+    private static function overview(): array
+    {
+        return [
+            Group::make([
+                Section::make('Business')
                     ->columns(2)
                     ->schema([
-                        TextEntry::make('company_name')->weight('bold')->size('lg')->columnSpanFull(),
-                        TextEntry::make('contact_person')->placeholder('—')
-                            ->formatStateUsing(fn (Client $record, $state) => $state.($record->designation ? ", {$record->designation}" : '')),
-                        TextEntry::make('phone')->placeholder('—')->copyable()->url(fn ($state) => $state ? "tel:{$state}" : null),
-                        TextEntry::make('email')->placeholder('—')->copyable()->url(fn ($state) => $state ? "mailto:{$state}" : null),
+                        TextEntry::make('company_name')->label('Company / client name')->weight('bold'),
+                        TextEntry::make('business_type')->placeholder('—'),
                         TextEntry::make('website')->placeholder('—')->url(fn ($state) => $state, shouldOpenInNewTab: true),
-                        TextEntry::make('address')->placeholder('—')->columnSpanFull(),
+                        TextEntry::make('address')->placeholder('—'),
                         TextEntry::make('notes')->placeholder('—')->columnSpanFull()->prose(),
                     ]),
+                BusinessProfile::primaryContact(),
+                BusinessProfile::recentInteractions(),
+            ])->columnSpan(['lg' => 2]),
+            Group::make([
+                Section::make('Status')->schema([
+                    TextEntry::make('status')->label('Client status')->badge(),
+                    ...BusinessProfile::relationship(),
+                    TextEntry::make('created_at')->label('Client since')->date('d M Y'),
+                ]),
                 Section::make('Account')
+                    ->visible(fn () => ProjectResource::canAccess() || auth()->user()->canSeeMoney())
                     ->schema([
                         Grid::make(2)->visible(fn () => ProjectResource::canAccess())->schema([
                             TextEntry::make('projects_count')->label('Projects')
@@ -118,9 +174,24 @@ class ClientResource extends Resource
                         TextEntry::make('outstanding')->visible(fn () => auth()->user()->canSeeMoney())->label('Outstanding')->weight('bold')
                             ->state(fn (Client $record) => taka(static::outstanding($record)))
                             ->color(fn (Client $record) => static::outstanding($record) > 0 ? 'danger' : 'success'),
-                        TextEntry::make('assignee.name')->label('Assigned person')->placeholder('Nobody'),
-                        TextEntry::make('created_at')->label('Client since')->date('d M Y'),
                     ]),
+            ]),
+        ];
+    }
+
+    /** What was written down while the client was still a lead, for people who can open that lead. */
+    private static function firstConversations(): Section
+    {
+        $summary = fn (Client $record) => auth()->user()->can('viewAny', Lead::class)
+            ? $record->leads()->visibleTo(auth()->user())->oldest('id')->get()
+                ->map(fn (Lead $lead) => $lead->requirementsSummary(withItems: false))->filter()->implode("\n\n")
+            : '';
+
+        return Section::make('From the lead')
+            ->collapsible()
+            ->visible(fn (Client $record) => filled($summary($record)))
+            ->schema([
+                BusinessProfile::longText('lead_requirements', 'Business requirements')->state($summary),
             ]);
     }
 
@@ -148,6 +219,8 @@ class ClientResource extends Resource
                     ->sortable()
                     ->weight('bold')
                     ->description(fn (Client $record) => $record->contact_person),
+                TextColumn::make('status')->badge(),
+                TextColumn::make('business_type')->searchable()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('phone')->searchable()->placeholder('—'),
                 TextColumn::make('email')->searchable()->placeholder('—')->toggleable(),
                 TextColumn::make('projects_count')->label('Projects')->sortable()->alignCenter()
@@ -165,6 +238,7 @@ class ClientResource extends Resource
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->filters([
+                SelectFilter::make('status')->options(ClientStatus::class),
                 SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
@@ -175,16 +249,6 @@ class ClientResource extends Resource
             ->toolbarActions([
                 AssignAction::make(),
             ]);
-    }
-
-    public static function getRelations(): array
-    {
-        return [
-            ProjectsRelationManager::class,
-            PaymentsRelationManager::class,
-            DocumentsRelationManager::class,
-            ActivitiesRelationManager::class,
-        ];
     }
 
     public static function getPages(): array

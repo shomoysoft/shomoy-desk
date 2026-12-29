@@ -42,6 +42,7 @@ class AdminPanelProvider extends PanelProvider
                     button, [role="button"], a.fi-btn, .fi-link, .fi-icon-btn, .fi-dropdown-list-item,
                     .fi-tabs-item, .fi-sidebar-item-btn, .fi-ta-record[wire\:click], select,
                     input[type="checkbox"], input[type="radio"], summary { cursor: pointer; }
+                    .overdue-row { box-shadow: inset 3px 0 0 var(--danger-500); }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }
                 </style>
                 HTML)

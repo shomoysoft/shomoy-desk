@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\ActivityType;
+use App\Enums\ContactRole;
+use App\Models\Concerns\BelongsToBusiness;
+use App\Support\PhoneNumber;
+use Database\Factories\ContactFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** A person we talk to at a lead or client. Someone who left is made inactive, which keeps their conversations. */
+#[Fillable([
+    'client_id', 'lead_id', 'name', 'designation', 'phone', 'whatsapp', 'email', 'role', 'preferred_channel', 'is_active', 'notes',
+])]
+class Contact extends Model
+{
+    use BelongsToBusiness;
+
+    /** @use HasFactory<ContactFactory> */
+    use HasFactory;
+
+    protected $attributes = [
+        'is_active' => true,
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'role' => ContactRole::class,
+            'preferred_channel' => ActivityType::class,
+            'is_active' => 'boolean',
+        ];
+    }
+
+    public function interactions(): BelongsToMany
+    {
+        return $this->belongsToMany(Activity::class);
+    }
+
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(Task::class);
+    }
+
+    public function requirements(): HasMany
+    {
+        return $this->hasMany(Requirement::class);
+    }
+
+    /** @param  Builder<Contact>  $query */
+    public function scopeActive(Builder $query): void
+    {
+        $query->where('is_active', true);
+    }
+
+    public function label(): string
+    {
+        return $this->name.($this->designation ? " ({$this->designation})" : '').($this->is_active ? '' : ' (inactive)');
+    }
+
+    public function isPrimary(): bool
+    {
+        return Client::where('primary_contact_id', $this->id)->exists() || Lead::where('primary_contact_id', $this->id)->exists();
+    }
+
+    public function hasHistory(): bool
+    {
+        return $this->interactions()->exists() || $this->tasks()->exists() || $this->requirements()->exists();
+    }
+
+    /** The same name with the same phone, WhatsApp number or email. */
+    public function isSamePersonAs(Contact $other): bool
+    {
+        $numbers = fn (Contact $contact) => collect([$contact->phone, $contact->whatsapp])->map(PhoneNumber::key(...))->filter();
+
+        return mb_strtolower($this->name) === mb_strtolower($other->name)
+            && ($numbers($this)->intersect($numbers($other))->isNotEmpty()
+                || ($this->email && mb_strtolower($this->email) === mb_strtolower((string) $other->email)));
+    }
+
+    public function whatsappUrl(): ?string
+    {
+        $number = $this->whatsapp ?: $this->phone;
+
+        return $number ? PhoneNumber::whatsappUrl($number) : null;
+    }
+
+    protected static function booted(): void
+    {
+        // The first contact of a business is its primary contact.
+        static::created(fn (Contact $contact) => collect([$contact->client, $contact->lead])->filter()
+            ->reject(fn (Client|Lead $business) => $business->primary_contact_id)
+            ->each(fn (Client|Lead $business) => $business->setPrimaryContact($contact)));
+
+        // The lead or client shows a copy of its primary contact.
+        static::updated(fn (Contact $contact) => Client::where('primary_contact_id', $contact->id)->get()
+            ->concat(Lead::where('primary_contact_id', $contact->id)->get())
+            ->each(fn (Client|Lead $business) => $business->setPrimaryContact($contact)));
+    }
+}

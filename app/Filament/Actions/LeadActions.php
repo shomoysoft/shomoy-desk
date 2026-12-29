@@ -2,18 +2,16 @@
 
 namespace App\Filament\Actions;
 
-use App\Enums\ActivityType;
 use App\Enums\DocumentCategory;
 use App\Enums\LeadStage;
+use App\Filament\Forms\FilesUpload;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\Client;
-use App\Models\Document;
 use App\Models\Lead;
 use App\Models\Project;
 use App\Services\LeadConverter;
 use Filament\Actions\Action;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -24,53 +22,10 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Carbon;
 
 /** Actions on a lead, shared by the lead page, the leads list and the dashboard. */
 class LeadActions
 {
-    /** Records a call, chat or meeting, and sets the next follow-up and status. */
-    public static function addCommunication(): Action
-    {
-        return Action::make('addCommunication')
-            ->authorize('update')
-            ->label('Add communication')
-            ->icon(Heroicon::OutlinedPhone)
-            ->color('success')
-            ->modalWidth(Width::TwoExtraLarge)
-            ->modalHeading(fn (Lead $record) => "Communication with {$record->label()}")
-            ->modalSubmitActionLabel('Save')
-            ->fillForm(fn (Lead $record) => [
-                'type' => ActivityType::Call->value,
-                'happened_at' => now(),
-                'stage' => in_array($record->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $record->stage,
-            ])
-            ->schema(fn () => [
-                Grid::make(2)->schema([
-                    ...LeadFields::communication(),
-                    ...static::statusFields(),
-                    LeadFields::followUp('follow_up_date')
-                        ->minDate(today())
-                        ->required()
-                        ->visible(fn (Get $get) => (bool) static::stage($get('stage'))?->isOpen()),
-                ]),
-            ])
-            ->action(function (Lead $record, array $data): void {
-                $record->logContact(
-                    type: ActivityType::from($data['type']),
-                    summary: $data['description'],
-                    nextFollowUp: static::date($data['follow_up_date'] ?? null),
-                    clientNotes: $data['client_notes'] ?? null,
-                    nextAction: $data['next_action'] ?? null,
-                    stage: static::stage($data['stage']),
-                    lostReason: $data['lost_reason'] ?? null,
-                    at: Carbon::parse($data['happened_at']),
-                );
-
-                Notification::make()->title('Communication saved')->success()->send();
-            });
-    }
-
     public static function updateRequirements(): Action
     {
         return Action::make('updateRequirements')
@@ -118,23 +73,7 @@ class LeadActions
             ->modalHeading('Upload documents')
             ->modalSubmitActionLabel('Save')
             ->schema(fn (Lead $record) => [
-                FileUpload::make('files')
-                    ->label('Photos / files')
-                    ->multiple()
-                    ->disk(Document::DISK)
-                    ->directory('leads/'.$record->getKey())
-                    ->visibility('private')
-                    ->storeFileNamesIn('file_names')
-                    ->acceptedFileTypes([
-                        'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf',
-                        'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                        'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                        'text/csv', 'text/plain',
-                    ])
-                    ->maxSize(12288)
-                    ->maxFiles(20)
-                    ->helperText('Up to 20 photos, PDF, Word or Excel files, 12 MB each.')
-                    ->required(),
+                FilesUpload::make($record->storageFolder())->required(),
                 Select::make('category')->options(DocumentCategory::forLeads())->required()->native(false),
                 TextInput::make('title')->label('Name')->placeholder('Leave empty to use the file name')->maxLength(240),
                 Textarea::make('description')->rows(2)->maxLength(1000),
@@ -146,9 +85,7 @@ class LeadActions
                     ->visible($record->documentRequests()->pending()->exists()),
             ])
             ->action(function (Lead $record, array $data): void {
-                $files = collect($data['files'])
-                    ->mapWithKeys(fn (string $path) => [$path => $data['file_names'][$path] ?? basename($path)])
-                    ->all();
+                $files = FilesUpload::files($data);
 
                 $record->attachFiles(
                     $files,
@@ -172,7 +109,7 @@ class LeadActions
             ->label('Convert to client')
             ->icon(Heroicon::OutlinedArrowRightCircle)
             ->visible(fn (Lead $record) => ! $record->isConverted() && $record->stage !== LeadStage::Lost)
-            ->modalDescription('Creates a project for proposals, payment requests and receipts. Communications, requirements and documents are kept.')
+            ->modalDescription('Creates a project for proposals, payment requests and receipts. Contacts, interactions, activities, requirements and documents are kept.')
             ->modalSubmitActionLabel('Convert')
             ->fillForm(fn (Lead $record) => [
                 'client_id' => static::ownMatchingClient($record)?->id,
@@ -243,7 +180,7 @@ class LeadActions
     }
 
     /** @return array<int, Component> */
-    private static function statusFields(): array
+    public static function statusFields(): array
     {
         return [
             Select::make('stage')->label('Lead status')->options(LeadStage::class)->required()->native(false)->live(),
@@ -252,13 +189,8 @@ class LeadActions
         ];
     }
 
-    private static function stage(LeadStage|string|null $stage): ?LeadStage
+    public static function stage(LeadStage|string|null $stage): ?LeadStage
     {
         return is_string($stage) ? LeadStage::tryFrom($stage) : $stage;
-    }
-
-    private static function date(?string $date): ?Carbon
-    {
-        return filled($date) ? Carbon::parse($date) : null;
     }
 }

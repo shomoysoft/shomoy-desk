@@ -12,12 +12,12 @@ use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Leads\Pages\EditLead;
 use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\Leads\Pages\ViewLead;
-use App\Filament\Resources\Leads\RelationManagers\CommunicationsRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
 use App\Filament\Resources\Projects\Pages\ViewProject;
 use App\Filament\Resources\Proposals\ProposalResource;
 use App\Filament\Resources\Shared\ActivitiesRelationManager;
+use App\Filament\Resources\Shared\InteractionsRelationManager;
 use App\Filament\Widgets\FollowUps;
 use App\Filament\Widgets\LeadStats;
 use App\Models\Activity;
@@ -59,7 +59,7 @@ class LeadTest extends TestCase
 
         $this->get(LeadResource::getUrl('index'))->assertOk();
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()
-            ->assertSee(['Overview', 'Communications', 'Requirements', 'Documents', 'Proposals'])
+            ->assertSee(['Overview', 'Contacts', 'Interactions', 'Activities', 'Requirements', 'Documents', 'Proposals'])
             ->assertSee('Stock, sales and due tracking')
             ->assertSee('<b>Dues</b>')
             ->assertSee('<i>First</i>')
@@ -102,7 +102,7 @@ class LeadTest extends TestCase
         $lead = Lead::factory()->create();
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction('addCommunication', data: [
+            ->callAction('addInteraction', data: [
                 'type' => 'online_meeting',
                 'happened_at' => now()->subHour()->startOfMinute()->toDateTimeString(),
                 'description' => 'Showed the demo',
@@ -129,7 +129,7 @@ class LeadTest extends TestCase
         $lead = Lead::factory()->create();
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction('addCommunication', data: ['description' => 'Will think about it'])
+            ->callAction('addInteraction', data: ['description' => 'Will think about it'])
             ->assertHasFormErrors(['follow_up_date' => 'required']);
 
         $this->assertSame(0, $lead->communications()->count());
@@ -140,7 +140,7 @@ class LeadTest extends TestCase
         $lead = Lead::factory()->create();
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction('addCommunication', data: ['description' => 'Said no', 'stage' => LeadStage::Lost->value, 'lost_reason' => 'Budget too low'])
+            ->callAction('addInteraction', data: ['description' => 'Said no', 'stage' => LeadStage::Lost->value, 'lost_reason' => 'Budget too low'])
             ->assertHasNoFormErrors();
 
         $lead->refresh();
@@ -161,7 +161,7 @@ class LeadTest extends TestCase
         $lead->logContact(ActivityType::Call, 'Second', today()->addDays(2));
         [$first, $second] = $lead->communications()->oldest('happened_at')->get()->all();
 
-        $edit = fn (Activity $record, int $days) => Livewire::test(CommunicationsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+        $edit = fn (Activity $record, int $days) => Livewire::test(InteractionsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
             ->callAction(TestAction::make('edit')->table($record), data: ['follow_up_date' => today()->addDays($days)->toDateString()])
             ->assertHasNoFormErrors();
 
@@ -179,7 +179,7 @@ class LeadTest extends TestCase
         $call = $lead->communications()->sole();
         $system = $lead->activities()->where('type', ActivityType::System)->sole();
 
-        Livewire::test(CommunicationsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+        Livewire::test(InteractionsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
             ->assertCanSeeTableRecords([$call])
             ->assertCanNotSeeTableRecords([$system])
             ->filterTable('show', 'all')

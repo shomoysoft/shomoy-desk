@@ -2,11 +2,9 @@
 
 namespace App\Filament\Forms;
 
-use App\Enums\ActivityType;
 use App\Enums\LeadSource;
 use App\Models\Lead;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -30,19 +28,27 @@ class LeadFields
     }
 
     /** @return array<int, Component> */
-    public static function profile(): array
+    public static function business(): array
     {
         return [
-            static::name(),
             static::businessName(),
-            static::phone(),
-            TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
-            TextInput::make('email')->email()->maxLength(255),
             TextInput::make('business_type')->placeholder('e.g. Wholesale shop, travel agency')->maxLength(255),
             static::source(),
             static::interest(),
+            TextInput::make('website')->url()->placeholder('https://')->maxLength(255)->columnSpanFull(),
             Textarea::make('address')->label('Business location')->rows(2)->maxLength(500)->columnSpanFull(),
             Textarea::make('notes')->label('General notes')->rows(3)->maxLength(10000)->columnSpanFull(),
+        ];
+    }
+
+    /** The primary contact; everyone else is added under Contacts. @return array<int, Component> */
+    public static function primaryContact(): array
+    {
+        return [
+            static::name(),
+            static::phone(),
+            TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
+            TextInput::make('email')->email()->maxLength(255),
         ];
     }
 
@@ -59,19 +65,6 @@ class LeadFields
             TextInput::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('e.g. Before Ramadan')->maxLength(255),
             static::requirement('observations', 'Who decides, what we suggest, anything to be careful about')
                 ->helperText('For your team only. Never sent to the client.'),
-        ];
-    }
-
-    /** One communication record, without its follow-up date. @return array<int, Component> */
-    public static function communication(): array
-    {
-        return [
-            Select::make('type')->label('Communication type')->options(ActivityType::manual())->required()->native(false),
-            DateTimePicker::make('happened_at')->label('Date and time')->required()->native(false)->seconds(false)
-                ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
-            Textarea::make('description')->label('Discussion summary')->rows(3)->required()->maxLength(10000)->columnSpanFull(),
-            Textarea::make('client_notes')->label('Client requirements or concerns')->rows(2)->maxLength(10000)->columnSpanFull(),
-            TextInput::make('next_action')->label('Agreed next action')->placeholder('e.g. Send demo video')->maxLength(500)->columnSpanFull(),
         ];
     }
 

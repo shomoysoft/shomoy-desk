@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Leads\Pages;
 
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Resources\Leads\LeadResource;
 use Filament\Actions\ActionGroup;
@@ -32,19 +33,19 @@ class ViewLead extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            LeadActions::addCommunication()->after(fn () => $this->dispatch('lead-updated')),
+            InteractionActions::add()->after(fn () => $this->dispatch('profile-updated')),
             LeadActions::convert(),
-            LeadActions::changeStatus()->after(fn () => $this->dispatch('lead-updated')),
+            LeadActions::changeStatus()->after(fn () => $this->dispatch('profile-updated')),
             ActionGroup::make([
                 LeadActions::whatsappSummary(),
-                LeadActions::uploadFiles()->after(fn () => $this->dispatch('lead-updated')),
+                LeadActions::uploadFiles()->after(fn () => $this->dispatch('profile-updated')),
                 EditAction::make(),
             ])->button()->label('More')->color('gray'),
         ];
     }
 
     /** The tabs are separate components that can change the lead. */
-    #[On('lead-updated')]
+    #[On('profile-updated')]
     public function refreshLead(): void
     {
         $this->getRecord()->refresh();

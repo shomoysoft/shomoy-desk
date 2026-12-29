@@ -14,7 +14,7 @@ use Filament\Tables\Table;
 use Livewire\Attributes\On;
 
 /** Photos and files from the lead, uploaded several at a time. */
-#[On('lead-updated')]
+#[On('profile-updated')]
 class FilesRelationManager extends DocumentsRelationManager
 {
     protected static ?string $title = 'Documents';
@@ -40,7 +40,7 @@ class FilesRelationManager extends DocumentsRelationManager
             ->headerActions([
                 LeadActions::uploadFiles()
                     ->record(fn () => $this->getOwnerRecord())
-                    ->after(fn () => $this->dispatch('lead-updated')),
+                    ->after(fn () => $this->dispatch('profile-updated')),
             ]);
     }
 }

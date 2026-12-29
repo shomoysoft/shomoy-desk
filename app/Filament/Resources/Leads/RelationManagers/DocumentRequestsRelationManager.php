@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\On;
 
 /** Papers asked from the lead, and which ones have arrived. */
-#[On('lead-updated')]
+#[On('profile-updated')]
 class DocumentRequestsRelationManager extends RelationManager
 {
     protected static string $relationship = 'documentRequests';
@@ -69,7 +69,7 @@ class DocumentRequestsRelationManager extends RelationManager
                     ->visible(fn (DocumentRequest $record) => ! $record->received_at)
                     ->action(function (DocumentRequest $record): void {
                         $record->markReceived();
-                        $this->dispatch('lead-updated');
+                        $this->dispatch('profile-updated');
                     }),
                 Action::make('markPending')
                     ->authorize('update')

@@ -3,17 +3,22 @@
 namespace App\Models;
 
 use App\Enums\ActivityType;
+use App\Enums\DocumentCategory;
+use App\Enums\InteractionDirection;
 use App\Enums\PermissionSection;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
-/** One entry in a project / client timeline. */
+/** One entry in a lead, client or project timeline. The entries people write themselves are the interactions. */
 #[Fillable([
-    'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'description', 'client_notes', 'next_action',
-    'follow_up_date', 'happened_at',
+    'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'direction', 'subject', 'description', 'client_notes', 'our_questions',
+    'decisions', 'next_action', 'follow_up_date', 'happened_at',
 ])]
 class Activity extends Model
 {
@@ -21,6 +26,7 @@ class Activity extends Model
     {
         return [
             'type' => ActivityType::class,
+            'direction' => InteractionDirection::class,
             'happened_at' => 'datetime',
             'follow_up_date' => 'date',
         ];
@@ -44,6 +50,45 @@ class Activity extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The people who took part in the conversation. */
+    public function contacts(): BelongsToMany
+    {
+        return $this->belongsToMany(Contact::class);
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(Document::class);
+    }
+
+    /** The follow-up activities that came out of the conversation. */
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(Task::class);
+    }
+
+    /** The subject, or the start of the notes when it was left empty. */
+    public function title(): string
+    {
+        return $this->subject ?: Str::limit(Str::squish($this->description), 80);
+    }
+
+    /** @param  array<string, string>  $files  Path on the private disk => original file name */
+    public function attachFiles(array $files): void
+    {
+        foreach ($files as $path => $name) {
+            $this->attachments()->create([
+                'client_id' => $this->client_id,
+                'project_id' => $this->project_id,
+                'lead_id' => $this->lead_id,
+                'category' => DocumentCategory::ClientFile,
+                'title' => mb_substr(pathinfo($name, PATHINFO_FILENAME), 0, 255),
+                'file_path' => $path,
+                'file_name' => $name,
+            ]);
+        }
     }
 
     /**
@@ -76,6 +121,7 @@ class Activity extends Model
     {
         return implode(' · ', array_filter([
             $this->client_notes ? "Client: {$this->client_notes}" : null,
+            $this->decisions ? "Agreed: {$this->decisions}" : null,
             $this->next_action ? "Next: {$this->next_action}" : null,
             $this->follow_up_date ? 'Follow-up: '.$this->follow_up_date->format('d M Y') : null,
         ])) ?: null;

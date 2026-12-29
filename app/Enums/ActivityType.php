@@ -32,7 +32,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::Call => 'Phone Call',
             self::WhatsApp => 'WhatsApp',
             self::Messenger => 'Facebook Messenger',
-            self::OnlineMeeting => 'Online Meeting',
+            self::OnlineMeeting => 'Google Meet / Online',
             self::Email => 'Email',
             self::Other => 'Other',
             self::Status => 'Status Change',
@@ -77,6 +77,20 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     public static function contacts(): array
     {
         return [self::Call, self::WhatsApp, self::Messenger, self::OnlineMeeting, self::Meeting, self::Email, self::Other];
+    }
+
+    /** Calls and messages come in or go out; meetings and notes do not. */
+    public function hasDirection(): bool
+    {
+        return in_array($this, [self::Call, self::WhatsApp, self::Messenger, self::Email, self::Other], true);
+    }
+
+    /** Ways a contact can prefer to be reached, as options for a select. @return array<string, string> */
+    public static function channels(): array
+    {
+        return collect([self::Call, self::WhatsApp, self::Messenger, self::Email])
+            ->mapWithKeys(fn (self $type) => [$type->value => $type->getLabel()])
+            ->all();
     }
 
     /** Types a user can log by hand. */

@@ -16,9 +16,14 @@ class EditClient extends EditRecord
         return [
             ViewAction::make(),
             DeleteAction::make()
-                ->disabled(fn () => $this->getRecord()->projects()->exists())
-                ->tooltip(fn () => $this->getRecord()->projects()->exists() ? 'Clients with projects cannot be deleted' : null),
+                ->disabled(fn () => $this->mustBeKept())
+                ->tooltip(fn () => $this->mustBeKept() ? 'Clients with projects or any history cannot be deleted. Set the status to Inactive instead.' : null),
         ];
+    }
+
+    private function mustBeKept(): bool
+    {
+        return $this->getRecord()->projects()->exists() || $this->getRecord()->hasHistory();
     }
 
     protected function getRedirectUrl(): string

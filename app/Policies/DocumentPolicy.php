@@ -6,7 +6,7 @@ use App\Enums\PermissionSection;
 use App\Models\Document;
 use App\Models\User;
 
-/** Files of a lead follow the lead; proposals, payment requests and receipts follow their own section. */
+/** Files of a lead follow the lead and attachments their interaction; proposals, payment requests and receipts follow their own section. */
 class DocumentPolicy
 {
     public function viewAny(User $user): bool
@@ -48,6 +48,7 @@ class DocumentPolicy
     private function allows(User $user, Document $document, string $action): bool
     {
         return $user->hasPermission(PermissionSection::Documents, $action)
-            || ($document->lead_id && $user->hasPermission(PermissionSection::Leads, $action) && $document->lead?->isVisibleTo($user));
+            || ($document->lead_id && $user->hasPermission(PermissionSection::Leads, $action) && $document->lead?->isVisibleTo($user))
+            || ($document->interaction && $user->can($action === 'edit' ? 'update' : $action, $document->interaction));
     }
 }

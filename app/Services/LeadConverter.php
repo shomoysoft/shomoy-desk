@@ -4,29 +4,32 @@ namespace App\Services;
 
 use App\Models\Activity;
 use App\Models\Client;
+use App\Models\Contact;
 use App\Models\Lead;
 use App\Models\Project;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
-/** Turns a lead into a client with a project, handing over requirements, files and history. */
+/** Turns a lead into a client with a project, handing over contacts, requirements, files and history. */
 class LeadConverter
 {
     /**
-     * A client we already have with the same phone, WhatsApp number or email.
+     * A client we already have, with a contact who has the same phone, WhatsApp number or email.
      *
      * @param  Builder<Client>|null  $among  Look only at these clients
      */
     public static function matchingClient(Lead $lead, ?Builder $among = null): ?Client
     {
-        // The last ten digits, so 01711…, +880 1711… and 01711-… are the same number.
-        $digits = fn (?string $number) => mb_substr(preg_replace('/\D+/', '', (string) $number), -10);
-        $numbers = collect([$lead->phone, $lead->whatsapp])->map($digits)->filter(fn (string $number) => strlen($number) === 10);
+        $numbers = collect([$lead->phone, $lead->whatsapp])->map(PhoneNumber::key(...))->filter();
         $email = mb_strtolower((string) $lead->email);
 
-        return ($among ?? Client::query())->oldest('id')->get(['id', 'phone', 'email'])->first(
-            fn (Client $client) => $numbers->contains($digits($client->phone))
-                || ($email !== '' && mb_strtolower((string) $client->email) === $email),
+        return ($among ?? Client::query())->with('contacts:id,client_id,phone,whatsapp,email')->oldest('id')->get(['id'])->first(
+            fn (Client $client) => $client->contacts->contains(
+                fn (Contact $contact) => $numbers->contains(PhoneNumber::key($contact->phone))
+                    || $numbers->contains(PhoneNumber::key($contact->whatsapp))
+                    || ($email !== '' && mb_strtolower((string) $contact->email) === $email),
+            ),
         );
     }
 
@@ -47,15 +50,18 @@ class LeadConverter
 
             $client = filled($data['client_id'] ?? null)
                 ? Client::findOrFail($data['client_id'])
-                : Client::create([
+                : tap(new Client([
                     'company_name' => $data['company_name'],
+                    'business_type' => $current->business_type,
+                    'website' => $current->website,
                     'contact_person' => $current->name,
+                    'designation' => $current->primaryContact?->designation,
                     'phone' => $current->phone,
                     'email' => $current->email,
                     'address' => $current->address,
                     'notes' => $current->whatsapp ? "WhatsApp: {$current->whatsapp}" : null,
                     'assigned_to' => $current->assigned_to,
-                ]);
+                ])->forceFill(['primary_contact_id' => $current->primary_contact_id]))->save();
 
             // An existing client stays with its person; one without gets the person of the lead.
             if (! $client->assigned_to && $current->assigned_to) {
@@ -82,6 +88,9 @@ class LeadConverter
             $owner = ['client_id' => $client->id, 'project_id' => $project->id];
             $current->documents()->update($owner);
             $current->activities()->update($owner);
+            $current->tasks()->update(['client_id' => $client->id]);
+            $current->requirements()->update(['client_id' => $client->id]);
+            static::handOverContacts($current, $client);
 
             Activity::log("Lead converted to client {$client->company_name}, project {$project->code}", lead: $current);
 
@@ -89,5 +98,19 @@ class LeadConverter
 
             return $project;
         });
+    }
+
+    /** Someone the client already has stays only on the lead, so the client does not list the same person twice. */
+    private static function handOverContacts(Lead $lead, Client $client): void
+    {
+        $known = $client->contacts()->get();
+
+        $lead->contacts()->whereNull('client_id')->get()
+            ->reject(fn (Contact $contact) => $known->contains(fn (Contact $other) => $other->isSamePersonAs($contact)))
+            ->each(fn (Contact $contact) => $contact->update(['client_id' => $client->id]));
+
+        if (! $client->primary_contact_id && $lead->primaryContact) {
+            $client->setPrimaryContact($lead->primaryContact);
+        }
     }
 }

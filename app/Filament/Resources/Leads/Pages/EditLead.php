@@ -16,8 +16,16 @@ class EditLead extends EditRecord
         return [
             ViewAction::make(),
             DeleteAction::make()
-                ->modalDescription('This permanently deletes the lead. Its files and timeline are deleted too, unless it was converted to a client.'),
+                ->disabled(fn () => $this->mustBeKept())
+                ->tooltip(fn () => $this->mustBeKept() ? 'Leads with interactions, activities, requirements or documents cannot be deleted. Change the status to Lost instead.' : null)
+                ->modalDescription('This permanently deletes the lead and its contacts, unless it was converted to a client.'),
         ];
+    }
+
+    /** The history of a converted lead stays with its client. */
+    private function mustBeKept(): bool
+    {
+        return ! $this->getRecord()->client_id && $this->getRecord()->hasHistory();
     }
 
     protected function getRedirectUrl(): string

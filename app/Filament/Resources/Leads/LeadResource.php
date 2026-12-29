@@ -6,23 +6,24 @@ use App\Enums\ActivityType;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Filament\Actions\AssignAction;
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\Pages\EditLead;
 use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\Leads\Pages\ViewLead;
-use App\Filament\Resources\Leads\RelationManagers\CommunicationsRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\DocumentRequestsRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
 use App\Filament\Resources\Projects\ProjectResource;
+use App\Filament\Resources\Shared\BusinessProfile;
 use App\Models\Lead;
 use App\Models\Proposal;
 use BackedEnum;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
-use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -34,7 +35,6 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\HtmlString;
 use UnitEnum;
 
 class LeadResource extends Resource
@@ -51,7 +51,7 @@ class LeadResource extends Resource
 
     public static function getGloballySearchableAttributes(): array
     {
-        return ['name', 'business_name', 'phone', 'whatsapp', 'email'];
+        return ['name', 'business_name', 'phone', 'whatsapp', 'email', 'contacts.name', 'contacts.phone'];
     }
 
     public static function getGlobalSearchResultTitle(Model $record): string
@@ -90,7 +90,8 @@ class LeadResource extends Resource
             ->columns(3)
             ->components([
                 Group::make([
-                    Section::make('Lead')->columns(2)->schema(LeadFields::profile()),
+                    Section::make('Business')->columns(2)->schema(LeadFields::business()),
+                    Section::make('Primary contact')->description('Add other people under Contacts on the lead.')->columns(2)->schema(LeadFields::primaryContact()),
                     Section::make('Requirements')->columns(2)->collapsible()->schema(LeadFields::requirements()),
                 ])->columnSpan(2),
                 Section::make('Follow-up')->schema([
@@ -110,58 +111,49 @@ class LeadResource extends Resource
                     ->contained(false)
                     ->persistTabInQueryString()
                     ->tabs([
-                        Tab::make('Overview')->icon(Heroicon::OutlinedUser)->columns(3)->schema(static::overview()),
-                        Tab::make('Communications')->icon(Heroicon::OutlinedChatBubbleLeftRight)
-                            ->badge(fn (Lead $record) => $record->communications()->count() ?: null)
-                            ->schema([static::panel(CommunicationsRelationManager::class)]),
-                        Tab::make('Requirements')->icon(Heroicon::OutlinedClipboardDocumentList)->schema([static::requirements()]),
+                        Tab::make('Overview')->icon(Heroicon::OutlinedBuildingOffice2)->columns(['lg' => 3])->schema(static::overview()),
+                        ...BusinessProfile::tabs(ViewLead::class, [static::requirements()]),
                         Tab::make('Documents')->icon(Heroicon::OutlinedPaperClip)
                             ->badge(fn (Lead $record) => $record->documents()->count() ?: null)
                             ->schema([
-                                static::panel(FilesRelationManager::class),
-                                static::panel(DocumentRequestsRelationManager::class),
+                                BusinessProfile::panel(FilesRelationManager::class, ViewLead::class),
+                                BusinessProfile::panel(DocumentRequestsRelationManager::class, ViewLead::class),
                             ]),
                         Tab::make('Proposals')->icon(Heroicon::OutlinedDocumentText)
                             ->badge(fn (Lead $record) => $record->proposals()->visibleTo(auth()->user())->count() ?: null)
                             ->visible(fn () => auth()->user()->can('viewAny', Proposal::class))
-                            ->schema([static::panel(ProposalsRelationManager::class)]),
+                            ->schema([BusinessProfile::panel(ProposalsRelationManager::class, ViewLead::class)]),
                     ]),
             ]);
     }
 
-    /** @return array<int, Section> */
+    /** @return array<int, Component> */
     private static function overview(): array
     {
         return [
-            Section::make('Contact')
-                ->columnSpan(2)
-                ->columns(2)
-                ->schema([
-                    TextEntry::make('name')->label('Contact person')->weight('bold'),
-                    TextEntry::make('business_name')->label('Business / company')->placeholder('—')->weight('bold'),
-                    TextEntry::make('phone')->copyable()->url(fn (string $state) => "tel:{$state}"),
-                    TextEntry::make('whatsapp')->label('WhatsApp')
-                        ->state(fn (Lead $record) => $record->whatsapp ?: $record->phone)
-                        ->color('primary')
-                        ->url(fn (Lead $record) => $record->whatsappUrl(), shouldOpenInNewTab: true),
-                    TextEntry::make('email')->copyable()->placeholder('—'),
-                    TextEntry::make('business_type')->placeholder('—'),
-                    TextEntry::make('address')->label('Business location')->placeholder('—'),
-                    TextEntry::make('interest')->label('Interested service')->placeholder('—'),
-                    static::longText('notes', 'General notes'),
-                ]),
+            Group::make([
+                Section::make('Business')
+                    ->columns(2)
+                    ->schema([
+                        TextEntry::make('business_name')->label('Business / company')->placeholder('—')->weight('bold'),
+                        TextEntry::make('business_type')->placeholder('—'),
+                        TextEntry::make('interest')->label('Interested service')->placeholder('—'),
+                        TextEntry::make('website')->placeholder('—')->url(fn (?string $state) => $state, shouldOpenInNewTab: true),
+                        TextEntry::make('address')->label('Business location')->placeholder('—')->columnSpanFull(),
+                        BusinessProfile::longText('notes', 'General notes'),
+                    ]),
+                BusinessProfile::primaryContact(),
+                BusinessProfile::recentInteractions(),
+            ])->columnSpan(['lg' => 2]),
             Section::make('Status')
                 ->schema([
                     TextEntry::make('stage')->label('Lead status')->badge(),
                     TextEntry::make('lost_reason')->visible(fn (Lead $record) => filled($record->lost_reason)),
-                    TextEntry::make('next_follow_up_date')->label('Follow-up date')->date('d M Y')->placeholder('Not set')->weight('bold')
-                        ->color(fn (Lead $record) => $record->isFollowUpOverdue() ? 'danger' : null)
-                        ->visible(fn (Lead $record) => $record->stage->isOpen()),
+                    ...BusinessProfile::relationship(),
                     TextEntry::make('next_action')
                         ->state(fn (Lead $record) => $record->communications()->latest('happened_at')->latest('id')->value('next_action'))
                         ->visible(fn (?string $state) => filled($state)),
                     TextEntry::make('source')->label('Lead source'),
-                    TextEntry::make('assignee.name')->label('Assigned person')->placeholder('—'),
                     TextEntry::make('project.code')->label('Project')->color('primary')
                         ->url(fn (Lead $record) => $record->project && auth()->user()->can('view', $record->project) ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                         ->visible(fn (Lead $record) => $record->isConverted()),
@@ -176,24 +168,12 @@ class LeadResource extends Resource
             ->columns(2)
             ->schema([
                 ...collect(Lead::REQUIREMENTS)->except(['budget', 'deadline', 'observations'])
-                    ->map(fn (string $label, string $field) => static::longText($field, $label))
+                    ->map(fn (string $label, string $field) => BusinessProfile::longText($field, $label))
                     ->values()->all(),
                 TextEntry::make('budget')->placeholder('—'),
                 TextEntry::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('—'),
-                static::longText('observations', Lead::REQUIREMENTS['observations']),
+                BusinessProfile::longText('observations', Lead::REQUIREMENTS['observations']),
             ]);
-    }
-
-    /** A relation manager as the content of a tab. */
-    private static function panel(string $manager): Livewire
-    {
-        return Livewire::make($manager, fn (Lead $record) => ['ownerRecord' => $record, 'pageClass' => ViewLead::class])->key($manager);
-    }
-
-    private static function longText(string $field, string $label): TextEntry
-    {
-        return TextEntry::make($field)->label($label)->placeholder('—')->columnSpanFull()
-            ->formatStateUsing(fn (string $state) => new HtmlString(nl2br(e($state))));
     }
 
     public static function table(Table $table): Table
@@ -226,7 +206,7 @@ class LeadResource extends Resource
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->recordActions([
-                LeadActions::addCommunication()->iconButton()->tooltip('Add communication'),
+                InteractionActions::add()->iconButton()->tooltip('Add interaction'),
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
             ])
             ->toolbarActions([
