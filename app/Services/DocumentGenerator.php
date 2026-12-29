@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Project;
 use App\Models\Proposal;
+use App\Support\PdfLogo;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
@@ -120,7 +121,7 @@ class DocumentGenerator
         $logo = setting('logo');
 
         if ($logo && Storage::disk('public')->exists($logo)) {
-            return Storage::disk('public')->path($logo);
+            return PdfLogo::for(Storage::disk('public')->path($logo));
         }
 
         return file_exists(public_path('images/logo.png')) ? public_path('images/logo.png') : null;
