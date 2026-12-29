@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Resources\Payments\PaymentResource;
 use App\Models\Payment;
 use Filament\Widgets\ChartWidget;
 
@@ -25,7 +26,7 @@ class RevenueChart extends ChartWidget
     {
         $start = now()->startOfMonth()->subMonths(11);
 
-        $totals = Payment::whereDate('paid_at', '>=', $start)
+        $totals = PaymentResource::getEloquentQuery()->whereDate('paid_at', '>=', $start)
             ->get(['amount', 'paid_at'])
             ->groupBy(fn (Payment $payment) => $payment->paid_at->format('Y-m'))
             ->map(fn ($payments) => (float) $payments->sum('amount'));

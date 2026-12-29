@@ -50,6 +50,11 @@ class PaymentResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'receipt_number';
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visibleTo(auth()->user());
+    }
+
     public static function getGloballySearchableAttributes(): array
     {
         return ['receipt_number', 'reference', 'project.name', 'project.client.company_name'];
@@ -74,14 +79,14 @@ class PaymentResource extends Resource
             Select::make('payment_request_id')
                 ->label('Against payment request')
                 ->placeholder('None (general payment)')
-                ->options(fn (Get $get, ?Payment $record) => PaymentRequest::query()
+                ->options(fn (Get $get, ?Payment $record) => PaymentRequest::visibleTo(auth()->user())
                     ->where('project_id', $projectId($get))
                     ->where(fn (Builder $q) => $q->open()->orWhere('id', $record?->payment_request_id))
                     ->get()
                     ->mapWithKeys(fn (PaymentRequest $r) => [$r->id => $r->label()]))
                 ->live()
                 ->afterStateUpdated(function ($state, Set $set) {
-                    if ($state && $request = PaymentRequest::find($state)) {
+                    if ($state && $request = PaymentRequest::visibleTo(auth()->user())->find($state)) {
                         $set('amount', $request->balance());
                     }
                 })
@@ -125,7 +130,7 @@ class PaymentResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('method')->options(PaymentMethod::class),
-                SelectFilter::make('project_id')->label('Project')->relationship('project', 'name')->searchable()->preload(),
+                SelectFilter::make('project_id')->label('Project')->relationship('project', 'name', fn (Builder $query) => $query->visibleTo(auth()->user()))->searchable()->preload(),
                 Filter::make('paid_at')
                     ->schema([
                         DatePicker::make('from')->native(false),

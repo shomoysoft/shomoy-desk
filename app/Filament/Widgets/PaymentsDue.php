@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Actions\RecordPaymentAction;
+use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\PaymentRequest;
 use Filament\Tables\Columns\TextColumn;
@@ -26,7 +27,7 @@ class PaymentsDue extends TableWidget
     public function table(Table $table): Table
     {
         return $table
-            ->query(PaymentRequest::query()->open()->with(['project.client', 'payments'])->orderByRaw('due_date IS NULL')->orderBy('due_date'))
+            ->query(PaymentRequestResource::getEloquentQuery()->open()->with(['project.client', 'payments'])->orderByRaw('due_date IS NULL')->orderBy('due_date'))
             ->paginated([5, 10])
             ->defaultPaginationPageOption(5)
             ->emptyStateHeading('No payments due')

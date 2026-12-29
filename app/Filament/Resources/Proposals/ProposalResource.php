@@ -52,6 +52,11 @@ class ProposalResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'number';
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visibleTo(auth()->user());
+    }
+
     public static function getGloballySearchableAttributes(): array
     {
         return ['number', 'title', 'project.client.company_name'];
@@ -73,13 +78,13 @@ class ProposalResource extends Resource
                         ->schema([
                             ProjectSelect::make()
                                 ->afterStateUpdated(function ($state, Get $get, Set $set) {
-                                    if ($state && blank($get('title')) && $project = Project::find($state)) {
+                                    if ($state && blank($get('title')) && $project = static::ownProject($state)) {
                                         $set('title', $project->name);
                                     }
                                 })
                                 ->columnSpanFull(),
                             TextInput::make('title')->required()->maxLength(255)->columnSpanFull()
-                                ->default(fn () => Project::find(request()->integer('project_id'))?->name),
+                                ->default(fn () => static::ownProject(request()->integer('project_id'))?->name),
                             TextInput::make('package_name')->label('Package')->placeholder('e.g. Starter Dynamic System')->maxLength(255),
                             TextInput::make('timeline')->placeholder('e.g. 3–5 weeks')->maxLength(255),
                             TextInput::make('payment_terms')->label('Payment schedule')
@@ -90,7 +95,7 @@ class ProposalResource extends Resource
                             Textarea::make('introduction')->rows(3)->columnSpanFull()
                                 ->placeholder('A short paragraph about the client\'s need and how Shomoysoft will solve it.'),
                             Textarea::make('scope')->label('Scope of work / features')->rows(6)->columnSpanFull()
-                                ->default(fn () => Project::find(request()->integer('project_id'))?->lead?->required_features)
+                                ->default(fn () => static::ownProject(request()->integer('project_id'))?->lead?->required_features)
                                 ->placeholder("• Responsive website\n• Admin panel\n• Booking management\n• …"),
                         ]),
 
@@ -138,6 +143,11 @@ class ProposalResource extends Resource
             ]);
     }
 
+    private static function ownProject(int|string|null $id): ?Project
+    {
+        return Project::visibleTo(auth()->user())->find($id);
+    }
+
     public static function itemsTotal(?array $items): float
     {
         return (float) collect($items ?? [])
@@ -149,7 +159,7 @@ class ProposalResource extends Resource
         $inRelationManager = fn ($livewire) => $livewire instanceof RelationManager;
 
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with('project.client'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with('project.client'))
             ->defaultSort('issue_date', 'desc')
             ->columns([
                 TextColumn::make('number')->searchable()->sortable()->weight('bold')

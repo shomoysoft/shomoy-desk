@@ -29,6 +29,11 @@ class DocumentRequest extends Model
         return $this->belongsTo(Lead::class);
     }
 
+    public function isVisibleTo(User $user): bool
+    {
+        return (bool) $this->lead?->isVisibleTo($user);
+    }
+
     /** @param  Builder<DocumentRequest>  $query */
     public function scopePending(Builder $query): void
     {

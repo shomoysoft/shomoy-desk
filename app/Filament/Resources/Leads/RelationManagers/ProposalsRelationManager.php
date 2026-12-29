@@ -38,7 +38,7 @@ class ProposalsRelationManager extends RelationManager
                     ->authorize(fn () => auth()->user()->can('create', Proposal::class))
                     ->label('New proposal')
                     ->icon(Heroicon::OutlinedPlus)
-                    ->visible(fn () => $this->ownerRecord->isConverted())
+                    ->visible(fn () => (bool) $this->ownerRecord->project?->isVisibleTo(auth()->user()))
                     ->url(fn () => ProposalResource::getUrl('create', ['project_id' => $this->ownerRecord->project_id])),
             ])
             ->filters([]);

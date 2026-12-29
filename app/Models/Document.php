@@ -64,21 +64,20 @@ class Document extends Model
             ->filter(fn (DocumentCategory $category) => $category->section() && ! $user->hasPermission($category->section())));
 
         if (! $user->isAdmin()) {
-            $query->where(fn (Builder $q) => $q->whereNotNull('project_id')
-                ->orWhereHas('lead', fn (Builder $lead) => $lead->visibleTo($user))
-                ->orWhereHas('client', fn (Builder $client) => $client->visibleTo($user))
-                ->orWhere(fn (Builder $none) => $none->whereNull('lead_id')->whereNull('client_id')));
+            $query->where(fn (Builder $q) => $q->whereHas('lead', fn (Builder $lead) => $lead->visibleTo($user))
+                ->orWhereHas('project', fn (Builder $project) => $project->visibleTo($user))
+                ->orWhere(fn (Builder $client) => $client->whereNull('project_id')->whereHas('client', fn (Builder $c) => $c->visibleTo($user)))
+                ->orWhere(fn (Builder $none) => $none->whereNull('lead_id')->whereNull('project_id')->whereNull('client_id')));
         }
     }
 
-    /** The same rule for one file: outside a project it is only for the person who has the lead or client. */
+    /** The same rule for one file: it is only for the person who has the lead or client. A project file follows its project. */
     public function belongsToWorkOf(User $user): bool
     {
         return $user->isAdmin()
-            || $this->project_id
             || $this->lead?->isVisibleTo($user)
-            || $this->client?->isVisibleTo($user)
-            || (! $this->lead_id && ! $this->client_id);
+            || ($this->project_id ? $this->project?->isVisibleTo($user) : $this->client?->isVisibleTo($user))
+            || (! $this->lead_id && ! $this->project_id && ! $this->client_id);
     }
 
     public function isGenerated(): bool

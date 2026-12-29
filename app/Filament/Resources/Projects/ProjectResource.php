@@ -49,6 +49,11 @@ class ProjectResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'name';
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visibleTo(auth()->user());
+    }
+
     public static function getGloballySearchableAttributes(): array
     {
         return ['code', 'name', 'client.company_name'];
@@ -66,7 +71,7 @@ class ProjectResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return (string) Project::whereIn('status', ProjectStatus::active())->count() ?: null;
+        return (string) static::getEloquentQuery()->whereIn('status', ProjectStatus::active())->count() ?: null;
     }
 
     public static function getNavigationBadgeTooltip(): ?string
@@ -85,9 +90,7 @@ class ProjectResource extends Resource
                         ->schema([
                             Select::make('client_id')
                                 ->label('Client')
-                                // A project keeps its client, even when that is not one of the user's own.
-                                ->relationship('client', 'company_name', fn (Builder $query, ?Project $record) => $query
-                                    ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('clients.id', $record?->client_id)))
+                                ->relationship('client', 'company_name', fn (Builder $query) => $query->visibleTo(auth()->user()))
                                 ->searchable()
                                 ->preload()
                                 ->required()

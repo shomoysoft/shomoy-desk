@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ActivityType;
 use App\Enums\ProjectStatus;
 use App\Enums\ProposalStatus;
+use App\Models\Concerns\FollowsProject;
 use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
 ])]
 class Proposal extends Model
 {
-    use HasFactory;
+    use FollowsProject, HasFactory;
 
     protected function casts(): array
     {

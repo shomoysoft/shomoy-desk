@@ -44,7 +44,7 @@ class ActivityPolicy
     private function allows(User $user, Activity $activity, string $action): bool
     {
         return ($activity->lead_id && $user->hasPermission(PermissionSection::Leads, $action) && $activity->lead?->isVisibleTo($user))
-            || ($activity->project_id && $user->hasPermission(PermissionSection::Projects, $action))
+            || ($activity->project_id && $user->hasPermission(PermissionSection::Projects, $action) && $activity->project?->isVisibleTo($user))
             || ($activity->client_id && $user->hasPermission(PermissionSection::Clients, $action) && $activity->client?->isVisibleTo($user));
     }
 }

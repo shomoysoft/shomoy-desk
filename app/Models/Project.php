@@ -8,6 +8,7 @@ use App\Enums\ProjectStatus;
 use App\Support\DocumentNumber;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -83,6 +84,23 @@ class Project extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(Activity::class);
+    }
+
+    /**
+     * Employees see only the projects of their own clients; admins see all.
+     *
+     * @param  Builder<Project>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if (! $user->isAdmin()) {
+            $query->whereHas('client', fn (Builder $client) => $client->visibleTo($user));
+        }
+    }
+
+    public function isVisibleTo(User $user): bool
+    {
+        return $user->isAdmin() || (bool) $this->client?->isVisibleTo($user);
     }
 
     public function outstanding(): float

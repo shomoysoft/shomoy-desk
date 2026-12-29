@@ -53,6 +53,11 @@ class PaymentRequestResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'number';
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visibleTo(auth()->user());
+    }
+
     public static function getGloballySearchableAttributes(): array
     {
         return ['number', 'stage', 'project.name', 'project.client.company_name'];
@@ -65,7 +70,7 @@ class PaymentRequestResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return (string) PaymentRequest::overdue()->count() ?: null;
+        return (string) static::getEloquentQuery()->overdue()->count() ?: null;
     }
 
     public static function getNavigationBadgeColor(): string
@@ -85,7 +90,7 @@ class PaymentRequestResource extends Resource
     {
         // Without access to money totals the amount is typed by hand.
         $projectValue = fn (Get $get): float => auth()->user()->canSeeMoney()
-            ? (float) ($project?->total_value ?? Project::whereKey($get('project_id'))->value('total_value') ?? 0)
+            ? (float) ($project?->total_value ?? Project::visibleTo(auth()->user())->whereKey($get('project_id'))->value('total_value') ?? 0)
             : 0;
 
         return [
@@ -160,7 +165,7 @@ class PaymentRequestResource extends Resource
             ->filters([
                 SelectFilter::make('status')->options(PaymentRequestStatus::class)->multiple(),
                 Filter::make('overdue')->label('Overdue only')->query(fn (Builder $query) => $query->overdue()),
-                SelectFilter::make('project_id')->label('Project')->relationship('project', 'name')->searchable()->preload(),
+                SelectFilter::make('project_id')->label('Project')->relationship('project', 'name', fn (Builder $query) => $query->visibleTo(auth()->user()))->searchable()->preload(),
             ])
             ->recordActions([
                 RecordPaymentAction::forPaymentRequest()->after(fn ($livewire) => $livewire->dispatch('project-finance-updated')),

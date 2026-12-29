@@ -24,7 +24,7 @@ class RecentProjects extends TableWidget
     public function table(Table $table): Table
     {
         return $table
-            ->query(Project::query()->with('client')->latest()->limit(6))
+            ->query(ProjectResource::getEloquentQuery()->with('client')->latest()->limit(6))
             ->paginated(false)
             ->emptyStateHeading('No projects yet')
             ->columns([

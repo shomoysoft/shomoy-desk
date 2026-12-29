@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ActivityType;
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\FollowsProject;
 use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
 #[Fillable(['project_id', 'payment_request_id', 'amount', 'method', 'reference', 'paid_at', 'received_by', 'notes'])]
 class Payment extends Model
 {
-    use HasFactory;
+    use FollowsProject, HasFactory;
 
     protected function casts(): array
     {

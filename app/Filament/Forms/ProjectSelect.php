@@ -13,7 +13,7 @@ class ProjectSelect
     {
         return Select::make($name)
             ->label('Project')
-            ->relationship('project', 'name', fn (Builder $query) => $query->with('client')->latest())
+            ->relationship('project', 'name', fn (Builder $query) => $query->visibleTo(auth()->user())->with('client')->latest())
             ->getOptionLabelFromRecordUsing(fn (Project $record) => "{$record->label()} · {$record->client->company_name}")
             ->searchable(['code', 'name'])
             ->preload()

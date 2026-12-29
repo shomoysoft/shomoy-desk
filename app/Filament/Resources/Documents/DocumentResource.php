@@ -40,7 +40,8 @@ class DocumentResource extends Resource
             ->components([
                 Select::make('project_id')
                     ->label('Project')
-                    ->relationship('project', 'name', fn (Builder $query) => $query->latest())
+                    ->relationship('project', 'name', fn (Builder $query, ?Document $record) => $query
+                        ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('projects.id', $record?->project_id))->latest())
                     ->getOptionLabelFromRecordUsing(fn ($record) => $record->label())
                     ->searchable(['code', 'name'])
                     ->preload()
@@ -60,10 +61,10 @@ class DocumentResource extends Resource
     public static function table(Table $table): Table
     {
         return DocumentsRelationManager::configureTable($table, showOwner: true)
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['project', 'client', 'lead', 'uploader']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['project.client', 'client', 'lead', 'uploader']))
             ->filters([
                 SelectFilter::make('category')->options(DocumentCategory::class),
-                SelectFilter::make('project_id')->label('Project')->relationship('project', 'name')->searchable()->preload(),
+                SelectFilter::make('project_id')->label('Project')->relationship('project', 'name', fn (Builder $query) => $query->visibleTo(auth()->user()))->searchable()->preload(),
                 SelectFilter::make('client_id')->label('Client')->relationship('client', 'company_name', fn (Builder $query) => $query->visibleTo(auth()->user()))->searchable()->preload(),
             ]);
     }

@@ -122,7 +122,7 @@ class LeadResource extends Resource
                                 static::panel(DocumentRequestsRelationManager::class),
                             ]),
                         Tab::make('Proposals')->icon(Heroicon::OutlinedDocumentText)
-                            ->badge(fn (Lead $record) => $record->proposals()->count() ?: null)
+                            ->badge(fn (Lead $record) => $record->proposals()->visibleTo(auth()->user())->count() ?: null)
                             ->visible(fn () => auth()->user()->can('viewAny', Proposal::class))
                             ->schema([static::panel(ProposalsRelationManager::class)]),
                     ]),
@@ -163,7 +163,7 @@ class LeadResource extends Resource
                     TextEntry::make('source')->label('Lead source'),
                     TextEntry::make('assignee.name')->label('Assigned person')->placeholder('—'),
                     TextEntry::make('project.code')->label('Project')->color('primary')
-                        ->url(fn (Lead $record) => $record->project_id && ProjectResource::canAccess() ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
+                        ->url(fn (Lead $record) => $record->project && auth()->user()->can('view', $record->project) ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                         ->visible(fn (Lead $record) => $record->isConverted()),
                 ]),
         ];

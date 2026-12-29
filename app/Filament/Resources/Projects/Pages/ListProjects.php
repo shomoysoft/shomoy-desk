@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Projects\Pages;
 
 use App\Enums\ProjectStatus;
 use App\Filament\Resources\Projects\ProjectResource;
-use App\Models\Project;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -27,10 +26,10 @@ class ListProjects extends ListRecords
         $tabs = [
             'all' => Tab::make('All'),
             'active' => Tab::make('Active')
-                ->badge(Project::whereIn('status', ProjectStatus::active())->count())
+                ->badge(ProjectResource::getEloquentQuery()->whereIn('status', ProjectStatus::active())->count())
                 ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', ProjectStatus::active())),
             'pipeline' => Tab::make('Leads & proposals')
-                ->badge(Project::whereIn('status', $pipeline)->count())
+                ->badge(ProjectResource::getEloquentQuery()->whereIn('status', $pipeline)->count())
                 ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', $pipeline)),
             'unpaid' => Tab::make('With outstanding')
                 ->modifyQueryUsing(fn (Builder $query) => $query

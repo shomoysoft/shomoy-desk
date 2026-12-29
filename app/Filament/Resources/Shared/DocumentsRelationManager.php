@@ -92,7 +92,7 @@ class DocumentsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('title')
-            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with(['lead', 'client']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with(['lead', 'client', 'project.client']))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('title')

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ActivityType;
 use App\Enums\PaymentRequestStatus;
+use App\Models\Concerns\FollowsProject;
 use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
 #[Fillable(['project_id', 'stage', 'percentage', 'amount', 'issue_date', 'due_date', 'status', 'notes'])]
 class PaymentRequest extends Model
 {
-    use HasFactory;
+    use FollowsProject, HasFactory;
 
     public const STAGES = [
         'Project Commencement', 'Advance Payment', 'Milestone Payment', 'Design Approval',

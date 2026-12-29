@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\DocumentCategory;
 use App\Enums\PermissionSection;
+use App\Enums\ProjectStatus;
 use App\Enums\UserRole;
 use App\Filament\Pages\CallGuide;
 use App\Filament\Resources\Clients\ClientResource;
@@ -13,13 +14,19 @@ use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Leads\Pages\EditLead;
 use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
+use App\Filament\Resources\PaymentRequests\Pages\CreatePaymentRequest;
 use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
 use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
+use App\Filament\Resources\Payments\Pages\CreatePayment;
+use App\Filament\Resources\Payments\Pages\ListPayments;
 use App\Filament\Resources\Payments\PaymentResource;
 use App\Filament\Resources\Projects\Pages\CreateProject;
 use App\Filament\Resources\Projects\Pages\EditProject;
+use App\Filament\Resources\Projects\Pages\ListProjects;
 use App\Filament\Resources\Projects\Pages\ViewProject;
 use App\Filament\Resources\Projects\ProjectResource;
+use App\Filament\Resources\Proposals\Pages\CreateProposal;
 use App\Filament\Resources\Proposals\Pages\ListProposals;
 use App\Filament\Resources\Proposals\ProposalResource;
 use App\Filament\Resources\Roles\Pages\ManageRoles;
@@ -208,6 +215,7 @@ class RolePermissionTest extends TestCase
         $request = PaymentRequest::open()->first();
         $proposal = Proposal::first();
         Lead::first()->update(['assigned_to' => auth()->id()]);
+        Client::query()->update(['assigned_to' => auth()->id()]);
 
         Livewire::test(ViewLead::class, ['record' => Lead::first()->getRouteKey()])
             ->assertActionHidden('addCommunication')
@@ -238,6 +246,7 @@ class RolePermissionTest extends TestCase
     public function test_project_amounts_are_hidden_and_kept_without_the_money_permission(): void
     {
         $this->signInWith(['projects' => ['view', 'edit']]);
+        Client::query()->update(['assigned_to' => auth()->id()]);
         $project = Project::first();
         $project->update(['total_value' => 98765]);
 
@@ -264,6 +273,7 @@ class RolePermissionTest extends TestCase
         $timeline = fn () => Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $project, 'pageClass' => ViewProject::class]);
 
         $this->signInWith(['projects' => ['view']]);
+        Client::query()->update(['assigned_to' => auth()->id()]);
         $timeline()->assertSee('Talked about the logo')->assertDontSee('৳');
 
         $this->signInWith(['projects' => ['view'], 'payments' => ['view']]);
@@ -291,12 +301,14 @@ class RolePermissionTest extends TestCase
         $this->get($agreement->viewUrl())->assertForbidden();
 
         $this->signInWith(['documents' => ['view']]);
+        Client::query()->update(['assigned_to' => auth()->id()]);
         $this->get($agreement->viewUrl())->assertOk();
         $this->get($receipt->viewUrl())->assertForbidden();
         $this->get(DocumentResource::getUrl('index'))->assertOk()
             ->assertSee('agreement.txt')->assertDontSee($receipt->title);
 
         $this->signInWith(['payments' => ['view']]);
+        Client::query()->update(['assigned_to' => auth()->id()]);
         $this->get($receipt->viewUrl())->assertOk();
         $this->get($leadFile->viewUrl())->assertForbidden();
     }
@@ -336,7 +348,6 @@ class RolePermissionTest extends TestCase
     {
         $actions = ['view', 'create', 'edit', 'delete'];
         $other = Client::factory()->create(['company_name' => 'Others Ltd', 'phone' => '01555000111']);
-        $project = Project::factory()->create(['client_id' => $other->id]);
         $file = fn (Client $client, string $name) => Document::create([
             'client_id' => $client->id, 'category' => DocumentCategory::Agreement, 'title' => $name, 'file_path' => "x/{$name}", 'file_name' => $name,
         ]);
@@ -360,14 +371,78 @@ class RolePermissionTest extends TestCase
         $this->get($otherFile->viewUrl())->assertForbidden();
         $this->get(DocumentResource::getUrl('index'))->assertOk()->assertSee('own.txt')->assertDontSee('other.txt');
 
-        // The project itself is open to this role, but not the client's contact details.
-        $this->get(ProjectResource::getUrl('view', ['record' => $project]))->assertOk()
-            ->assertDontSee('01555000111')->assertDontSee(ClientResource::getUrl('view', ['record' => $other]));
-        Livewire::test(EditProject::class, ['record' => $project->getRouteKey()])
-            ->fillForm(['name' => 'Renamed'])->call('save')->assertHasNoFormErrors();
-        $this->assertSame($other->id, $project->refresh()->client_id);
         Livewire::test(CreateProject::class)
             ->fillForm(['client_id' => $other->id, 'name' => 'Sneaky'])->call('create')->assertHasFormErrors(['client_id']);
+    }
+
+    public function test_employees_reach_only_projects_and_billing_of_their_own_clients(): void
+    {
+        Client::query()->update(['assigned_to' => null]);
+        $user = $this->signInWith(collect(PermissionSection::cases())->mapWithKeys(fn (PermissionSection $s) => [$s->value => array_keys($s->actions())])->all());
+        $records = function (string $company, ?int $assignedTo): array {
+            $client = Client::factory()->create(['company_name' => $company]);
+            $client->update(['assigned_to' => $assignedTo]);
+            $project = Project::factory()->create(['client_id' => $client->id, 'name' => "{$company} Website", 'status' => ProjectStatus::Approved, 'total_value' => 50000]);
+            $request = PaymentRequest::create(['project_id' => $project->id, 'stage' => 'Advance Payment', 'amount' => 20000, 'issue_date' => today()->subDays(9), 'due_date' => today()->subDay()]);
+            $payment = Payment::create(['project_id' => $project->id, 'amount' => 7000, 'method' => 'cash', 'paid_at' => today()]);
+            $proposal = Proposal::create(['project_id' => $project->id, 'title' => "{$company} Offer", 'issue_date' => today(), 'items' => [['description' => 'Site', 'quantity' => 1, 'unit_price' => 50000]]]);
+
+            return [$project, $request, $payment, $proposal, DocumentGenerator::receipt($payment)];
+        };
+        $own = $records('Own Ltd', $user->id);
+        $other = $records('Others Ltd', User::factory()->create()->id);
+
+        foreach ([ListProjects::class, ListPaymentRequests::class, ListPayments::class, ListProposals::class] as $i => $page) {
+            Livewire::test($page)->assertCanSeeTableRecords([$own[$i]])->assertCanNotSeeTableRecords([$other[$i]]);
+            foreach (['view', 'update', 'delete', 'replicate'] as $ability) {
+                $this->assertTrue($user->can($ability, $own[$i]));
+                $this->assertFalse($user->can($ability, $other[$i]));
+            }
+        }
+        foreach ([ProjectResource::class, PaymentRequestResource::class, PaymentResource::class, ProposalResource::class] as $i => $resource) {
+            $this->get($resource::getUrl('edit', ['record' => $own[$i]]))->assertOk();
+            $this->get($resource::getUrl('edit', ['record' => $other[$i]]))->assertNotFound();
+            $this->assertCount(1, $resource::getGlobalSearchResults('Ltd'));
+        }
+        $this->get(ProjectResource::getUrl('view', ['record' => $own[0]]))->assertOk();
+        $this->get(ProjectResource::getUrl('view', ['record' => $other[0]]))->assertNotFound();
+
+        // Files, badges and dashboard figures.
+        $this->get($own[4]->viewUrl())->assertOk();
+        $this->get($other[4]->viewUrl())->assertForbidden();
+        $this->get(DocumentResource::getUrl('index'))->assertOk()->assertSee($own[4]->file_name)->assertDontSee($other[4]->file_name);
+        $this->assertSame('1', ProjectResource::getNavigationBadge());
+        $this->assertSame('1', PaymentRequestResource::getNavigationBadge());
+        Livewire::test(RecentProjects::class)->assertCanSeeTableRecords([$own[0]])->assertCanNotSeeTableRecords([$other[0]]);
+        Livewire::test(PaymentsDue::class)->assertCanSeeTableRecords([$own[1]])->assertCanNotSeeTableRecords([$other[1]]);
+        Livewire::test(StatsOverview::class)->assertSeeInOrder(['Projects', '1', 'Total project value', taka(50000), 'Received', taka(7000), 'Outstanding', taka(43000)]);
+
+        // Billing cannot be added to someone else's project, and a link to it reveals nothing.
+        $this->get(ProposalResource::getUrl('create', ['project_id' => $own[0]->id]))->assertOk()->assertSee('Own Ltd Website');
+        $this->get(ProposalResource::getUrl('create', ['project_id' => $other[0]->id]))->assertOk()->assertDontSee('Others Ltd');
+        foreach ([CreateProposal::class, CreatePaymentRequest::class, CreatePayment::class] as $page) {
+            Livewire::test($page)->assertOk()->fillForm(['project_id' => $other[0]->id])->call('create')->assertHasFormErrors(['project_id']);
+        }
+    }
+
+    public function test_a_lead_does_not_open_the_project_of_someone_elses_client(): void
+    {
+        $user = $this->signInWith(['leads' => ['view', 'edit'], 'projects' => ['view'], 'proposals' => ['view', 'create']]);
+        $lead = Lead::factory()->create();
+        $client = Client::factory()->create();
+        $client->update(['assigned_to' => User::factory()->create()->id]);
+        $project = Project::factory()->create(['client_id' => $client->id]);
+        $proposal = Proposal::create(['project_id' => $project->id, 'title' => 'Hidden Offer', 'issue_date' => today(), 'items' => []]);
+        $lead->forceFill(['client_id' => $client->id, 'project_id' => $project->id])->save();
+        $url = ProjectResource::getUrl('view', ['record' => $project]);
+        $proposals = fn () => Livewire::test(ProposalsRelationManager::class, ['ownerRecord' => $lead->fresh(), 'pageClass' => ViewLead::class]);
+
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertDontSee($url);
+        $proposals()->assertCanNotSeeTableRecords([$proposal])->assertActionHidden(TestAction::make('create')->table());
+
+        $client->update(['assigned_to' => $user->id]);
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertSee($url);
+        $proposals()->assertCanSeeTableRecords([$proposal])->assertActionVisible(TestAction::make('create')->table());
     }
 
     public function test_an_admin_hands_out_clients(): void
