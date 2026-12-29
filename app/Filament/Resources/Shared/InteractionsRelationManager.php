@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Shared;
 
 use App\Enums\ActivityType;
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Forms\BusinessFields;
 use App\Filament\Forms\FilesUpload;
 use App\Filament\Forms\LeadFields;
@@ -60,7 +61,7 @@ class InteractionsRelationManager extends RelationManager
                 ->withCount('attachments'))
             ->defaultSort(fn (Builder $query) => $query->latest('happened_at')->latest('id'))
             ->emptyStateHeading('No interactions yet')
-            ->emptyStateDescription('Press "Add interaction" above after every call, chat or meeting.')
+            ->emptyStateDescription('Press "Add interaction" after every call, chat or meeting.')
             ->columns([
                 Split::make([
                     Stack::make([
@@ -93,6 +94,11 @@ class InteractionsRelationManager extends RelationManager
                     ->query(fn (Builder $query, array $data) => ($data['value'] ?? null) === 'all'
                         ? $query
                         : $query->whereIn('type', array_keys(ActivityType::manual()))),
+            ])
+            ->headerActions([
+                InteractionActions::add()
+                    ->record(fn () => $this->ownerRecord)
+                    ->after(fn () => $this->dispatch('profile-updated')),
             ])
             ->recordAction('view')
             ->recordActions([

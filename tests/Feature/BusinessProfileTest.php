@@ -202,6 +202,22 @@ class BusinessProfileTest extends TestCase
         $this->assertFalse($this->user->can('delete', $unused));
     }
 
+    public function test_an_interaction_can_be_added_from_the_interactions_tab(): void
+    {
+        foreach ([Lead::factory()->create(), Client::factory()->create()] as $business) {
+            $this->tab(InteractionsRelationManager::class, $business)
+                ->callAction(TestAction::make('addInteraction')->table(), data: [
+                    'description' => 'Asked for a demo',
+                    'follow_up_date' => today()->addDays(2)->toDateString(),
+                ])
+                ->assertHasNoFormErrors()
+                ->assertDispatched('profile-updated')
+                ->assertSee('Asked for a demo');
+
+            $this->assertSame([$business->primary_contact_id], $business->communications()->sole()->contacts->modelKeys());
+        }
+    }
+
     public function test_someone_new_can_be_added_while_recording_an_interaction(): void
     {
         $client = Client::factory()->create();
@@ -366,6 +382,7 @@ class BusinessProfileTest extends TestCase
             $this->assertFalse($viewer->can('update', $record->fresh()));
         }
         Livewire::test(ViewClient::class, ['record' => $client->getRouteKey()])->assertActionHidden('addInteraction');
+        $this->tab(InteractionsRelationManager::class, $client)->assertOk()->assertActionHidden(TestAction::make('addInteraction')->table());
         foreach ([ContactsRelationManager::class, TasksRelationManager::class, RequirementsRelationManager::class] as $manager) {
             $this->tab($manager, $client)->assertOk()->assertActionHidden(TestAction::make('create')->table());
         }

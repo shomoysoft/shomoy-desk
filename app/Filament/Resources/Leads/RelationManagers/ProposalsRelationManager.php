@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Leads\RelationManagers;
 
+use App\Enums\LeadStage;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Resources\Proposals\ProposalResource;
 use App\Models\Lead;
@@ -10,12 +11,14 @@ use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Livewire\Attributes\On;
 
 /**
  * Proposals of the lead's project. A proposal needs a project, so an unconverted lead is converted first.
  *
  * @property Lead $ownerRecord
  */
+#[On('profile-updated')]
 class ProposalsRelationManager extends RelationManager
 {
     protected static string $relationship = 'proposals';
@@ -29,9 +32,7 @@ class ProposalsRelationManager extends RelationManager
     {
         return ProposalResource::table($table)
             ->emptyStateHeading('No proposals yet')
-            ->emptyStateDescription(fn () => $this->ownerRecord->isConverted()
-                ? 'The features they asked for are filled in as the scope.'
-                : 'Convert the lead to a client first. Then you can create proposals and payment requests for the project.')
+            ->emptyStateDescription(fn () => $this->nextStep())
             ->headerActions([
                 LeadActions::convert()->record(fn () => $this->ownerRecord),
                 Action::make('create')
@@ -42,5 +43,20 @@ class ProposalsRelationManager extends RelationManager
                     ->url(fn () => ProposalResource::getUrl('create', ['project_id' => $this->ownerRecord->project_id])),
             ])
             ->filters([]);
+    }
+
+    /** Says what to do next, also when there is no button to press. */
+    private function nextStep(): string
+    {
+        $user = auth()->user();
+        $lead = $this->ownerRecord;
+
+        return match (true) {
+            $lead->isConverted() && $lead->project?->isVisibleTo($user) && $user->can('create', Proposal::class) => 'The features they asked for are filled in as the scope.',
+            $lead->isConverted() => 'You do not have access to create proposals for this project. Ask an admin.',
+            $lead->stage === LeadStage::Lost => 'This lead is marked as lost. Change its status first, then convert it to a client to create proposals.',
+            ! LeadActions::canConvert($lead) => 'Price offers for this lead are listed here. Ask an admin to convert the lead to a client first.',
+            default => 'Price offers for this lead are listed here. Convert the lead to a client first, because a proposal belongs to a project.',
+        };
     }
 }

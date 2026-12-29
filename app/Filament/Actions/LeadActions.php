@@ -15,6 +15,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
@@ -103,31 +104,34 @@ class LeadActions
     public static function convert(): Action
     {
         return Action::make('convert')
-            ->authorize(fn (Lead $record) => auth()->user()->can('update', $record)
-                && auth()->user()->can('create', Client::class)
-                && auth()->user()->can('create', Project::class))
+            ->authorize(fn (Lead $record) => static::canConvert($record))
             ->label('Convert to client')
             ->icon(Heroicon::OutlinedArrowRightCircle)
             ->visible(fn (Lead $record) => ! $record->isConverted() && $record->stage !== LeadStage::Lost)
             ->modalDescription('Creates a project for proposals, payment requests and receipts. Contacts, interactions, activities, requirements and documents are kept.')
             ->modalSubmitActionLabel('Convert')
             ->fillForm(fn (Lead $record) => [
-                'client_id' => static::ownMatchingClient($record)?->id,
+                'client_id' => $matchingId = static::ownMatchingClient($record)?->id,
+                'is_existing_client' => (bool) $matchingId,
                 'company_name' => $record->business_name ?: $record->name,
                 'project_name' => trim(($record->business_name ?: $record->name).' '.($record->interest ?: 'Software')),
                 'type' => $record->interest,
                 'total_value' => 0,
             ])
             ->schema([
+                Toggle::make('is_existing_client')
+                    ->label('This business is already our client')
+                    ->helperText('Leave this off to create a new client. It turns on by itself when the phone, WhatsApp or email matches a client.')
+                    ->live(),
                 Select::make('client_id')
-                    ->label('Existing client')
+                    ->label('Which client?')
                     ->options(fn () => Client::visibleTo(auth()->user())->orderBy('company_name')->pluck('company_name', 'id'))
                     ->searchable()
-                    ->placeholder('Create a new client')
-                    ->helperText('Selected for you when the phone, WhatsApp or email matches a client.')
-                    ->live(),
+                    ->required()
+                    ->helperText('The new project is added to this client.')
+                    ->visible(fn (Get $get) => (bool) $get('is_existing_client')),
                 TextInput::make('company_name')->label('Company / client name')->required()->maxLength(255)
-                    ->visible(fn (Get $get) => blank($get('client_id'))),
+                    ->visible(fn (Get $get) => ! $get('is_existing_client')),
                 TextInput::make('project_name')->required()->maxLength(255),
                 TextInput::make('type')->label('Project type')->datalist(Project::TYPES)->maxLength(255),
                 TextInput::make('total_value')->label('Total project value')->numeric()->prefix('৳')->minValue(0)->default(0)->required()
@@ -172,6 +176,14 @@ class LeadActions
                 'lost_reason' => $data['lost_reason'] ?? null,
                 'next_follow_up_date' => $data['follow_up_date'] ?? null,
             ]));
+    }
+
+    /** Converting creates a client and a project, so it needs permission for both. */
+    public static function canConvert(Lead $lead): bool
+    {
+        $user = auth()->user();
+
+        return $user->can('update', $lead) && $user->can('create', Client::class) && $user->can('create', Project::class);
     }
 
     private static function ownMatchingClient(Lead $lead): ?Client

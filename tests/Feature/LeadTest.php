@@ -363,6 +363,40 @@ class LeadTest extends TestCase
             ->assertCanNotSeeTableRecords([$other]);
     }
 
+    public function test_the_proposals_tab_says_what_to_do_when_a_lead_is_lost(): void
+    {
+        $lead = Lead::factory()->create(['stage' => LeadStage::Lost]);
+
+        Livewire::test(ProposalsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+            ->assertActionHidden(TestAction::make('convert')->table())
+            ->assertSee('This lead is marked as lost');
+    }
+
+    public function test_the_convert_form_asks_for_a_client_only_when_the_business_is_already_one(): void
+    {
+        $client = Client::factory()->create(['phone' => '01711222333']);
+        $repeat = Lead::factory()->create(['phone' => '01711222333']);
+        $new = Lead::factory()->create(['phone' => '01999999999']);
+        $convert = fn (Lead $lead) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])->mountAction('convert');
+
+        $convert($new)
+            ->assertFormFieldHidden('client_id')
+            ->assertFormFieldVisible('company_name')
+            ->fillForm(['is_existing_client' => true])
+            ->assertFormFieldVisible('client_id')
+            ->assertFormFieldHidden('company_name')
+            ->callMountedAction()
+            ->assertHasFormErrors(['client_id' => 'required']);
+
+        $convert($repeat)
+            ->assertSchemaStateSet(['is_existing_client' => true, 'client_id' => $client->id])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue($repeat->refresh()->client->is($client));
+        $this->assertSame(1, Client::count());
+    }
+
     public function test_an_existing_client_is_found_by_phone_whatsapp_or_email(): void
     {
         $byPhone = Client::factory()->create(['phone' => '+880 1711-222333', 'email' => null]);

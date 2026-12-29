@@ -527,7 +527,7 @@ class RolePermissionTest extends TestCase
             ->callAction('convert', data: ['project_name' => 'POS', ...$data]);
 
         $convert($duplicate)->assertNotified('We already have this client');
-        $convert($duplicate, ['client_id' => $existing->id])->assertHasFormErrors(['client_id']);
+        $convert($duplicate, ['is_existing_client' => true, 'client_id' => $existing->id])->assertHasFormErrors(['client_id']);
         $this->assertFalse($duplicate->refresh()->isConverted());
         $this->assertSame($clients, Client::count());
 
