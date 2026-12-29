@@ -2,13 +2,22 @@
 
 namespace App\Filament\Actions;
 
+use App\Enums\ActivityType;
+use App\Enums\LeadStage;
 use App\Enums\TaskStatus;
 use App\Filament\Forms\BusinessFields;
+use App\Models\Client;
+use App\Models\Lead;
 use App\Models\Task;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Livewire\Component;
 
 /** Reporting progress on a follow-up task. */
 class TaskActions
@@ -17,18 +26,39 @@ class TaskActions
     {
         return Action::make('complete')
             ->authorize('progress')
-            ->label('Complete')
+            ->label('Mark as done')
             ->icon(Heroicon::OutlinedCheckCircle)
             ->color('success')
             ->visible(fn (Task $record) => $record->status->isOpen())
             ->modalHeading(fn (Task $record) => $record->title)
-            ->modalSubmitActionLabel('Mark as completed')
+            ->modalSubmitActionLabel('Mark as done')
             ->schema([
-                Textarea::make('completion_notes')->placeholder('What was the result?')->rows(3)->maxLength(10000),
+                Textarea::make('completion_notes')->placeholder('What was the result?')->rows(3)->maxLength(10000)
+                    ->required(fn (Get $get) => (bool) $get('save_interaction')),
+                Toggle::make('save_interaction')->label('Also save as interaction')->live()
+                    ->helperText('Turn on if you talked to them. The notes are added to the Interactions tab.')
+                    ->visible(fn (Task $record) => (bool) static::editableBusiness($record)),
+                Select::make('interaction_type')->label('Communication type')
+                    ->options(Arr::except(ActivityType::manual(), ActivityType::Note->value))
+                    ->default(ActivityType::Call->value)->required()->native(false)
+                    ->visible(fn (Get $get) => (bool) $get('save_interaction')),
             ])
-            ->action(fn (Task $record, array $data) => $record->update([...$data, 'status' => TaskStatus::Completed]))
+            ->action(function (Task $record, array $data): void {
+                DB::transaction(function () use ($record, $data) {
+                    $business = static::editableBusiness($record);
+
+                    if ($business && ($data['save_interaction'] ?? false)) {
+                        static::saveInteraction($record, $business, ActivityType::from($data['interaction_type']), $data['completion_notes']);
+                    }
+
+                    $record->update(['completion_notes' => $data['completion_notes'] ?? null, 'status' => TaskStatus::Completed]);
+                });
+            })
             ->successNotificationTitle('Task completed')
-            ->after(fn (Action $action) => $action->success());
+            ->after(function (Action $action, Component $livewire): void {
+                $livewire->dispatch('profile-updated');
+                $action->success();
+            });
     }
 
     public static function changeStatus(): Action
@@ -46,5 +76,34 @@ class TaskActions
             ->action(fn (Task $record, array $data) => $record->update($data))
             ->successNotificationTitle('Status changed')
             ->after(fn (Action $action) => $action->success());
+    }
+
+    /** Where this user may record a conversation. What is added to a converted lead also shows on its client. */
+    private static function editableBusiness(Task $task): Client|Lead|null
+    {
+        return collect([$task->lead, $task->client])->filter()
+            ->first(fn (Client|Lead $business) => auth()->user()->can('update', $business));
+    }
+
+    /** The planned follow-up of a lead stays as it is, and a lost lead is not reopened. */
+    private static function saveInteraction(Task $task, Client|Lead $business, ActivityType $type, string $notes): void
+    {
+        $contactIds = array_filter([$task->contact_id]);
+
+        if ($business instanceof Client) {
+            $business->logInteraction(['type' => $type, 'subject' => $task->title, 'description' => $notes], $contactIds);
+
+            return;
+        }
+
+        $business->logContact(
+            type: $type,
+            summary: $notes,
+            nextFollowUp: $business->next_follow_up_date,
+            stage: $business->stage === LeadStage::New ? LeadStage::Contacted : $business->stage,
+            lostReason: $business->lost_reason,
+            details: ['subject' => $task->title],
+            contactIds: $contactIds,
+        );
     }
 }

@@ -304,12 +304,79 @@ class BusinessProfileTest extends TestCase
         $upcoming->refresh();
         $this->assertSame([TaskStatus::Completed, 'Received by email'], [$upcoming->status, $upcoming->completion_notes]);
         $this->assertNotNull($upcoming->completed_at);
+        $this->assertSame(0, $client->communications()->count());
         $this->assertFalse(auth()->user()->can('delete', $upcoming));
         $this->assertTrue(auth()->user()->can('delete', $overdue));
         $this->assertTrue($client->activities()->where('description', "Task completed: {$upcoming->title}")->exists());
 
         $upcoming->update(['status' => TaskStatus::InProgress]);
         $this->assertNull($upcoming->completed_at);
+    }
+
+    public function test_a_finished_task_can_also_be_saved_as_an_interaction(): void
+    {
+        $client = Client::factory()->create();
+        $lead = Lead::factory()->create(['next_follow_up_date' => today()->addDays(5)]);
+
+        foreach ([$client, $lead] as $business) {
+            $task = Task::factory()->create([
+                'client_id' => $business instanceof Client ? $business->id : null,
+                'lead_id' => $business instanceof Lead ? $business->id : null,
+                'contact_id' => $business->primary_contact_id,
+                'title' => 'Ask how sales are recorded',
+            ]);
+            $data = ['save_interaction' => true, 'interaction_type' => 'whatsapp'];
+
+            $this->tab(TasksRelationManager::class, $business)
+                ->callAction(TestAction::make('complete')->table($task), data: $data)
+                ->assertHasFormErrors(['completion_notes' => 'required']);
+            $this->assertSame(TaskStatus::Pending, $task->refresh()->status);
+
+            $this->tab(TasksRelationManager::class, $business)
+                ->callAction(TestAction::make('complete')->table($task), data: [...$data, 'completion_notes' => 'In a paper ledger'])
+                ->assertHasNoFormErrors()
+                ->assertDispatched('profile-updated');
+
+            $interaction = $business->communications()->sole();
+            $this->assertSame(
+                [ActivityType::WhatsApp, 'Ask how sales are recorded', 'In a paper ledger', [$business->primary_contact_id]],
+                [$interaction->type, $interaction->subject, $interaction->description, $interaction->contacts->modelKeys()],
+            );
+            $this->assertSame([TaskStatus::Completed, 'In a paper ledger'], [$task->refresh()->status, $task->completion_notes]);
+        }
+
+        $this->assertSame(LeadStage::Contacted, $lead->refresh()->stage);
+        $this->assertTrue($lead->next_follow_up_date->isSameDay(today()->addDays(5)));
+    }
+
+    public function test_finishing_a_task_does_not_reopen_a_lost_lead(): void
+    {
+        $lead = Lead::factory()->create(['stage' => LeadStage::Lost, 'lost_reason' => 'Too expensive']);
+        $task = Task::factory()->create(['client_id' => null, 'lead_id' => $lead->id]);
+
+        $this->tab(TasksRelationManager::class, $lead)
+            ->callAction(TestAction::make('complete')->table($task), data: ['save_interaction' => true, 'interaction_type' => 'call', 'completion_notes' => 'Still not interested'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(1, $lead->communications()->count());
+        $this->assertSame([LeadStage::Lost, 'Too expensive'], [$lead->refresh()->stage, $lead->lost_reason]);
+    }
+
+    public function test_an_assigned_person_without_access_to_the_client_cannot_add_an_interaction(): void
+    {
+        $client = Client::factory()->create();
+        $task = Task::factory()->create(['client_id' => $client->id, 'assigned_to' => ($helper = User::factory()->create())->id]);
+
+        $this->actingAs($helper);
+        Livewire::test(ListTasks::class)
+            ->mountAction(TestAction::make('complete')->table($task))
+            ->assertFormFieldHidden('save_interaction')
+            ->fillForm(['save_interaction' => true, 'interaction_type' => 'call', 'completion_notes' => 'Done'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(TaskStatus::Completed, $task->refresh()->status);
+        $this->assertSame(0, $client->communications()->count());
     }
 
     public function test_activities_can_be_filtered(): void
