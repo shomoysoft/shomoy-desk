@@ -85,10 +85,11 @@ class Client extends Model
      * @param  array<string, mixed>  $attributes
      * @param  array<int, int|string>  $contactIds
      * @param  array<string, string>  $files  Path on the private disk => original file name
+     * @param  Activity|null  $meeting  The planned meeting this is the result of
      */
-    public function logInteraction(array $attributes, array $contactIds = [], array $files = []): Activity
+    public function logInteraction(array $attributes, array $contactIds = [], array $files = [], ?Activity $meeting = null): Activity
     {
-        return $this->recordInteraction($attributes, $contactIds, $files);
+        return $this->recordInteraction($attributes, $contactIds, $files, $meeting);
     }
 
     /**

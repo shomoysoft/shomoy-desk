@@ -56,7 +56,7 @@ class InteractionsRelationManager extends RelationManager
             ->recordTitle(fn (Activity $record) => $record->title())
             ->modifyQueryUsing(fn (Builder $query) => $query
                 ->when($this->ownerRecord instanceof Client, fn (Builder $q) => $q->visibleTo(auth()->user()))
-                ->with(['user', 'lead', 'client', 'project.client', 'contacts'])
+                ->with(['user', 'lead', 'client', 'project.client', 'contacts', 'staff'])
                 ->withCount('attachments'))
             ->defaultSort(fn (Builder $query) => $query->latest('happened_at')->latest('id'))
             ->emptyStateHeading('No interactions yet')
@@ -65,6 +65,9 @@ class InteractionsRelationManager extends RelationManager
                 Split::make([
                     Stack::make([
                         TextColumn::make('type')->badge(),
+                        TextColumn::make('planned')->badge()
+                            ->state(fn (Activity $record) => $record->plannedStatus())
+                            ->color(fn (Activity $record) => $record->happened_at->isFuture() ? 'info' : 'warning'),
                         TextColumn::make('happened_at')->dateTime('d M Y, h:i A'),
                         TextColumn::make('direction')->color('gray'),
                         TextColumn::make('user.name')->color('gray')->prefix('By ')->placeholder('System'),
@@ -72,6 +75,9 @@ class InteractionsRelationManager extends RelationManager
                     Stack::make([
                         TextColumn::make('subject')->weight('bold')->wrap()->searchable(),
                         TextColumn::make('contacts.name')->icon('heroicon-o-users')->color('primary')->wrap()->searchable(),
+                        TextColumn::make('team')->icon('heroicon-o-identification')->color('gray')->wrap()
+                            ->state(fn (Activity $record) => $record->staff->isNotEmpty() ? 'Our team: '.$record->staff->pluck('name')->implode(', ') : null),
+                        static::text('agenda', 'Agenda: ')->state(fn (Activity $record) => $record->is_planned ? $record->agenda : null),
                         static::text('description')->searchable(),
                         static::text('client_notes', 'Client: '),
                         static::text('decisions', 'Agreed: '),
@@ -98,26 +104,42 @@ class InteractionsRelationManager extends RelationManager
                 InteractionActions::add()
                     ->record(fn () => $this->ownerRecord)
                     ->after(fn () => $this->dispatch('profile-updated')),
+                ...($this->ownerRecord instanceof Lead ? [
+                    InteractionActions::planMeeting()
+                        ->record(fn () => $this->ownerRecord)
+                        ->after(fn () => $this->dispatch('profile-updated')),
+                ] : []),
             ])
             ->recordAction('view')
             ->recordActions([
+                InteractionActions::recordResult($this->ownerRecord)->after(fn () => $this->dispatch('profile-updated')),
                 ViewAction::make()->iconButton()->visible($isManual)->slideOver()->schema(fn () => static::details()),
                 EditAction::make()->iconButton()
                     ->visible($isManual)
                     ->schema(fn (Activity $record) => [
                         Grid::make(2)->schema([
-                            ...BusinessFields::interaction($this->ownerRecord, $record),
-                            BusinessFields::interactionDetails($this->ownerRecord, $record),
+                            ...($record->is_planned ? BusinessFields::meeting($this->ownerRecord, $record) : [
+                                ...BusinessFields::interaction($this->ownerRecord, $record),
+                                BusinessFields::interactionDetails($this->ownerRecord, $record),
+                            ]),
                         ]),
                     ])
-                    ->mutateRecordDataUsing(fn (Activity $record, array $data) => [...$data, 'contact_ids' => $record->contacts->modelKeys()])
+                    ->mutateRecordDataUsing(fn (Activity $record, array $data) => [
+                        ...$data, 'contact_ids' => $record->contacts->modelKeys(), 'staff_ids' => $record->staff->modelKeys(),
+                    ])
                     ->using(function (Activity $record, array $data): void {
-                        $record->update(Arr::except($data, ['contact_ids', 'files', 'file_names']));
+                        $record->update(Arr::except($data, ['contact_ids', 'staff_ids', 'files', 'file_names']));
                         $record->contacts()->sync($data['contact_ids'] ?? []);
+
+                        if (isset($data['staff_ids'])) {
+                            $record->staff()->sync($data['staff_ids']);
+                        }
+
                         $record->attachFiles(FilesUpload::files($data));
                     })
                     ->after(fn () => $this->dispatch('profile-updated')),
-                DeleteAction::make()->iconButton()->visible($isManual)
+                InteractionActions::cancelMeeting($this->ownerRecord)->iconButton()->after(fn () => $this->dispatch('profile-updated')),
+                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => $isManual($record) && ! $record->is_planned)
                     ->modalDescription('Only delete interactions added by mistake. Attachments stay under Documents.')
                     ->after(fn () => $this->dispatch('profile-updated')),
             ])
@@ -139,7 +161,10 @@ class InteractionsRelationManager extends RelationManager
                 TextEntry::make('user.name')->label('Recorded by')->placeholder('System'),
                 TextEntry::make('contacts')->label('Contact persons')->placeholder('—')->columnSpanFull()->listWithLineBreaks()
                     ->state(fn (Activity $record) => $record->contacts->map(fn (Contact $contact) => $contact->label())->all()),
+                TextEntry::make('staff.name')->label('Our team')->badge()->color('gray')->columnSpanFull()
+                    ->visible(fn (Activity $record) => $record->staff->isNotEmpty()),
                 TextEntry::make('subject')->placeholder('—')->weight('bold')->columnSpanFull(),
+                $text('agenda', 'Agenda'),
                 $text('description', 'Discussion details'),
                 $text('client_notes', 'Questions and concerns of the client'),
                 $text('our_questions', 'Questions we asked'),

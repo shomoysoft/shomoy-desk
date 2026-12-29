@@ -79,6 +79,14 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
         return [self::Call, self::WhatsApp, self::Messenger, self::OnlineMeeting, self::Meeting, self::Email, self::Other];
     }
 
+    /** Types that are planned with an agenda, as options for a select. @return array<string, string> */
+    public static function meetings(): array
+    {
+        return collect([self::Meeting, self::OnlineMeeting])
+            ->mapWithKeys(fn (self $type) => [$type->value => $type->getLabel()])
+            ->all();
+    }
+
     /** Calls and messages come in or go out; meetings and notes do not. */
     public function hasDirection(): bool
     {

@@ -5,6 +5,7 @@ namespace App\Filament\Forms;
 use App\Enums\ActivityType;
 use App\Enums\ContactRole;
 use App\Enums\InteractionDirection;
+use App\Enums\PermissionSection;
 use App\Enums\Priority;
 use App\Enums\RequirementStatus;
 use App\Enums\TaskStatus;
@@ -15,6 +16,7 @@ use App\Models\Lead;
 use App\Models\Requirement;
 use App\Models\Task;
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -23,6 +25,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 
 /** Form fields for the contacts, interactions, tasks and requirements of a lead or client. */
 class BusinessFields
@@ -72,18 +75,54 @@ class BusinessFields
             Select::make('type')->label('Communication type')->options(ActivityType::manual())->required()->native(false)->live(),
             DateTimePicker::make('happened_at')->label('Date and time')->required()->native(false)->seconds(false)
                 ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
-            Select::make('contact_ids')->label('Contact persons')->multiple()->searchable()
-                ->options(fn () => static::contactOptions($business, $interaction?->contacts()->pluck('contacts.id')->all() ?? []))
-                ->createOptionForm(static::newContact())
-                ->createOptionModalHeading('New contact')
-                ->createOptionUsing(fn (array $data) => $business->contacts()->create($data)->getKey())
-                ->helperText('Everyone who took part. Press + to add someone new.')
-                ->columnSpanFull(),
+            static::contactPeople($business, $interaction),
             // With a lead the form stays short, and these are under More details.
             ...($business instanceof Lead ? [] : static::subjectAndDirection()),
             Textarea::make('description')->label($business instanceof Lead ? 'Short summary' : 'Discussion details')->rows(4)->required()->maxLength(10000)->columnSpanFull(),
             TextInput::make('next_action')->label('Next action')->placeholder('e.g. Send demo video')->maxLength(500)->columnSpanFull(),
         ];
+    }
+
+    /** A meeting that is still to come. @return array<int, Component> */
+    public static function meeting(Lead|Client $business, ?Activity $meeting = null): array
+    {
+        return [
+            TextInput::make('subject')->label('What is it about?')->placeholder('e.g. Demo of the stock module')->required()->maxLength(240)->columnSpanFull(),
+            Select::make('type')->label('Kind of meeting')->options(ActivityType::meetings())->default(ActivityType::Meeting->value)->required()->native(false),
+            DateTimePicker::make('happened_at')->label('Date and time')->required()->native(false)->seconds(false)
+                ->displayFormat('d M Y, h:i A')
+                // Correcting the agenda of a meeting that has started must stay possible.
+                ->minDate($meeting ? null : now()),
+            static::contactPeople($business, $meeting),
+            ...($business instanceof Lead ? [static::staff($business, $meeting)] : []),
+            Textarea::make('agenda')->placeholder('What to show, ask and decide')->rows(5)->maxLength(10000)->columnSpanFull()
+                ->hintAction(Action::make('addOpenQuestions')->label('Add the open questions')
+                    ->visible($business instanceof Lead && $business->questions()->open()->exists())
+                    ->action(fn (Get $get, Set $set) => $set('agenda', trim($get('agenda')."\n".collect($business->openQuestionLines())
+                        ->map(fn (string $line) => "• {$line}")->implode("\n"))))),
+        ];
+    }
+
+    private static function contactPeople(Lead|Client $business, ?Activity $interaction): Select
+    {
+        return Select::make('contact_ids')->label('Contact persons')->multiple()->searchable()
+            ->options(fn () => static::contactOptions($business, $interaction?->contacts()->pluck('contacts.id')->all() ?? []))
+            ->createOptionForm(static::newContact())
+            ->createOptionModalHeading('New contact')
+            ->createOptionUsing(fn (array $data) => $business->contacts()->create($data)->getKey())
+            ->helperText('Everyone who takes part. Press + to add someone new.')
+            ->columnSpanFull();
+    }
+
+    /** Only colleagues who can open the lead, so being invited never means being locked out. */
+    private static function staff(Lead $lead, ?Activity $interaction): Select
+    {
+        return Select::make('staff_ids')->label('Our team')->multiple()->searchable()->columnSpanFull()
+            ->options(fn () => User::where('is_active', true)->with('accessRole')->get()
+                ->filter(fn (User $user) => $user->hasPermission(PermissionSection::Leads) && $lead->isVisibleTo($user))
+                ->merge($interaction?->staff()->get() ?? [])
+                ->sortBy('name')->pluck('name', 'id'))
+            ->helperText('Share the lead with a colleague first if you miss someone here.');
     }
 
     /** @return array<int, Component> */
@@ -104,7 +143,11 @@ class BusinessFields
             ->collapsed(! $interaction?->client_notes && ! $interaction?->our_questions && ! $interaction?->decisions)
             ->columnSpanFull()
             ->schema([
-                ...($business instanceof Lead ? static::subjectAndDirection() : []),
+                ...($business instanceof Lead ? [
+                    ...static::subjectAndDirection(),
+                    static::staff($business, $interaction)
+                        ->visible(fn (Get $get) => array_key_exists(static::type($get('type'))?->value ?? '', ActivityType::meetings())),
+                ] : []),
                 Textarea::make('client_notes')->label('Questions and concerns of the client')->rows(2)->maxLength(10000),
                 Textarea::make('our_questions')->label('Questions we asked')->rows(2)->maxLength(10000),
                 Textarea::make('decisions')->label('Decisions and agreements')->rows(2)->maxLength(10000),
@@ -150,6 +193,10 @@ class BusinessFields
             Select::make('status')->options(RequirementStatus::class)->default(RequirementStatus::New)->required()->native(false),
             static::contactPerson($business, $requirement?->contact_id)->label('Told by'),
             static::interactionSelect($business)->label('Source interaction')->columnSpanFull(),
+            ...($business instanceof Lead ? [
+                Select::make('lead_question_id')->label('From question')->searchable()->columnSpanFull()
+                    ->options(fn () => $business->questions()->pluck('text', 'id')),
+            ] : []),
             Textarea::make('notes')->label('Internal notes')->rows(2)->maxLength(10000)->columnSpanFull(),
         ];
     }

@@ -40,6 +40,7 @@ class ViewLead extends ViewRecord
             LeadActions::convert(),
             LeadActions::changeStatus()->after(fn () => $this->dispatch('profile-updated')),
             ActionGroup::make([
+                InteractionActions::planMeeting()->after(fn () => $this->dispatch('profile-updated')),
                 LeadActions::handOver()->after(fn () => $this->dispatch('profile-updated')),
                 LeadActions::share()->after(fn () => $this->dispatch('profile-updated')),
                 LeadActions::whatsappSummary(),

@@ -6,6 +6,7 @@ use App\Enums\ActivityType;
 use App\Enums\LeadStage;
 use App\Enums\TaskStatus;
 use App\Filament\Forms\BusinessFields;
+use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use App\Models\Task;
@@ -35,23 +36,24 @@ class TaskActions
             ->schema([
                 Textarea::make('completion_notes')->placeholder('What was the result?')->rows(3)->maxLength(10000)
                     ->required(fn (Get $get) => (bool) $get('save_interaction')),
-                Toggle::make('save_interaction')->label('Also save as interaction')->live()
+                Toggle::make('save_interaction')->live()
+                    ->label(fn (Task $record) => static::meeting($record) ? 'Save as the result of the meeting' : 'Also save as interaction')
+                    ->default(fn (Task $record) => (bool) static::meeting($record))
                     ->helperText('Turn on if you talked to them. The notes are added to the interactions.')
                     ->visible(fn (Task $record) => (bool) static::editableBusiness($record)),
                 Select::make('interaction_type')->label('Communication type')
                     ->options(Arr::except(ActivityType::manual(), ActivityType::Note->value))
-                    ->default(ActivityType::Call->value)->required()->native(false)
+                    ->default(fn (Task $record) => static::meeting($record)?->type->value ?? ActivityType::Call->value)->required()->native(false)
                     ->visible(fn (Get $get) => (bool) $get('save_interaction')),
             ])
             ->action(function (Task $record, array $data): void {
                 DB::transaction(function () use ($record, $data) {
                     $business = static::editableBusiness($record);
+                    $record->update(['completion_notes' => $data['completion_notes'] ?? null, 'status' => TaskStatus::Completed]);
 
                     if ($business && ($data['save_interaction'] ?? false)) {
                         static::saveInteraction($record, $business, ActivityType::from($data['interaction_type']), $data['completion_notes']);
                     }
-
-                    $record->update(['completion_notes' => $data['completion_notes'] ?? null, 'status' => TaskStatus::Completed]);
                 });
             })
             ->successNotificationTitle('Task completed')
@@ -88,13 +90,25 @@ class TaskActions
             ->first(fn (Client|Lead $business) => auth()->user()->can('update', $business));
     }
 
+    /** The planned meeting this task reminds of. */
+    private static function meeting(Task $task): ?Activity
+    {
+        return $task->interaction?->is_planned ? $task->interaction : null;
+    }
+
     /** A lost lead is not reopened. */
     private static function saveInteraction(Task $task, Client|Lead $business, ActivityType $type, string $notes): void
     {
-        $contactIds = array_filter([$task->contact_id]);
+        $meeting = static::meeting($task);
+        $contactIds = $meeting?->contacts->modelKeys() ?? array_filter([$task->contact_id]);
+        $details = ['subject' => $meeting?->subject ?? $task->title];
 
         if ($business instanceof Client) {
-            $business->logInteraction(['type' => $type, 'subject' => $task->title, 'description' => $notes], $contactIds);
+            $business->logInteraction(
+                [...$details, 'type' => $type, 'description' => $notes, 'happened_at' => $meeting?->heldAt() ?? now()],
+                $contactIds,
+                meeting: $meeting,
+            );
 
             return;
         }
@@ -104,8 +118,10 @@ class TaskActions
             summary: $notes,
             stage: $business->stage === LeadStage::New ? LeadStage::Contacted : $business->stage,
             lostReason: $business->lost_reason,
-            details: ['subject' => $task->title],
+            at: $meeting?->heldAt(),
+            details: $details,
             contactIds: $contactIds,
+            meeting: $meeting,
         );
     }
 }

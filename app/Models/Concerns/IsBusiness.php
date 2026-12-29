@@ -3,6 +3,7 @@
 namespace App\Models\Concerns;
 
 use App\Enums\ActivityType;
+use App\Enums\TaskStatus;
 use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\Lead;
@@ -74,7 +75,7 @@ trait IsBusiness
 
     public function lastContactAt(): ?CarbonInterface
     {
-        return $this->activities()->whereIn('type', ActivityType::contacts())->latest('happened_at')->first()?->happened_at;
+        return $this->activities()->held()->whereIn('type', ActivityType::contacts())->latest('happened_at')->first()?->happened_at;
     }
 
     /** The earliest thing planned, which may already be overdue. */
@@ -139,12 +140,27 @@ trait IsBusiness
      * @param  array<string, mixed>  $attributes
      * @param  array<int, int|string>  $contactIds
      * @param  array<string, string>  $files  Path on the private disk => original file name
+     * @param  Activity|null  $meeting  The planned meeting this is the result of
+     * @param  array<int, int|string>|null  $staffIds  Colleagues who took part; null leaves them as they are
      */
-    protected function recordInteraction(array $attributes, array $contactIds = [], array $files = []): Activity
+    protected function recordInteraction(array $attributes, array $contactIds = [], array $files = [], ?Activity $meeting = null, ?array $staffIds = null): Activity
     {
-        return DB::transaction(function () use ($attributes, $contactIds, $files) {
-            $activity = $this->activities()->create($attributes);
+        return DB::transaction(function () use ($attributes, $contactIds, $files, $meeting, $staffIds) {
+            if ($meeting) {
+                // Someone else may have recorded the result meanwhile; it must not be overwritten.
+                $activity = $this->activities()->planned()->lockForUpdate()->findOrFail($meeting->getKey());
+                $activity->reminders()->get()->each->update(['status' => TaskStatus::Completed]);
+                $activity->update([...$attributes, 'is_planned' => false, 'user_id' => auth()->id() ?? $activity->user_id]);
+            } else {
+                $activity = $this->activities()->create($attributes);
+            }
+
             $activity->contacts()->sync($this->contacts()->whereKey($contactIds)->pluck('id'));
+
+            if ($staffIds !== null) {
+                $activity->staff()->sync($staffIds);
+            }
+
             $activity->attachFiles($files);
 
             if ($activity->follow_up_date) {

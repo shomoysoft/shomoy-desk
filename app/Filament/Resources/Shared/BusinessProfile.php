@@ -108,7 +108,7 @@ class BusinessProfile
                 RepeatableEntry::make('recent_interactions')
                     ->hiddenLabel()
                     ->placeholder('No interactions yet. Press "Add interaction" after every call, chat or meeting.')
-                    ->state(fn (Lead|Client $record) => $record->communications()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3)->get())
+                    ->state(fn (Lead|Client $record) => $record->communications()->held()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3)->get())
                     ->columns(3)
                     ->schema([
                         TextEntry::make('type')->hiddenLabel()->badge(),

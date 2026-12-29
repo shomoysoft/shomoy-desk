@@ -14,6 +14,7 @@ use App\Models\Lead;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\LeadConverter;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -33,21 +34,32 @@ use Illuminate\Support\Facades\DB;
 /** Actions on a lead, shared by the lead page, the leads list and the dashboard. */
 class LeadActions
 {
+    public static function updateBusiness(): Action
+    {
+        return static::updateAnswers('updateBusiness', 'Update business', LeadFields::understanding(...), array_diff(array_keys(Lead::REQUIREMENTS), Lead::SUMMARY));
+    }
+
     public static function updateRequirements(): Action
     {
-        return Action::make('updateRequirements')
+        return static::updateAnswers('updateRequirements', 'Update summary', LeadFields::requirements(...), Lead::SUMMARY);
+    }
+
+    /** @param  array<int, string>  $fields */
+    private static function updateAnswers(string $name, string $label, Closure $schema, array $fields): Action
+    {
+        return Action::make($name)
             ->authorize('update')
-            ->label('Update requirements')
+            ->label($label)
             ->icon(Heroicon::OutlinedPencilSquare)
             ->slideOver()
             ->modalWidth(Width::TwoExtraLarge)
             ->modalSubmitActionLabel('Save')
-            ->fillForm(fn (Lead $record) => $record->only(array_keys(Lead::REQUIREMENTS)))
-            ->schema(fn () => [Grid::make(2)->schema(LeadFields::requirements())])
-            ->action(function (Lead $record, array $data): void {
-                $record->update(Arr::only($data, array_keys(Lead::REQUIREMENTS)));
+            ->fillForm(fn (Lead $record) => $record->only($fields))
+            ->schema(fn () => [Grid::make(2)->schema($schema())])
+            ->action(function (Lead $record, array $data) use ($fields): void {
+                $record->update(Arr::only($data, $fields));
 
-                Notification::make()->title('Requirements saved')->success()->send();
+                Notification::make()->title('Saved')->success()->send();
             });
     }
 
@@ -287,8 +299,9 @@ class LeadActions
             Select::make('stage')->label('Lead status')->options(LeadStage::class)->required()->native(false)->live(),
             TextInput::make('lost_reason')->label('Why was it lost?')->placeholder('e.g. Budget too low')->maxLength(255)
                 ->visible(fn (Get $get) => static::stage($get('stage')) === LeadStage::Lost),
-            Toggle::make('cancel_tasks')->label('Cancel the open tasks')->default(true)
-                ->visible(fn (Get $get) => static::stage($get('stage')) === LeadStage::Lost && $lead->tasks()->open()->exists()),
+            Toggle::make('cancel_tasks')->label('Cancel the open tasks and planned meetings')->default(true)
+                ->visible(fn (Get $get) => static::stage($get('stage')) === LeadStage::Lost
+                    && ($lead->tasks()->open()->exists() || $lead->activities()->planned()->exists())),
         ];
     }
 

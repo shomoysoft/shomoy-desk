@@ -200,6 +200,43 @@ class DiscoveryTest extends TestCase
         $this->assertSame($order, $lead->questions()->pluck('id')->all());
     }
 
+    public function test_an_answer_becomes_a_requirement_that_remembers_its_question(): void
+    {
+        $lead = Lead::factory()->create();
+        $question = LeadQuestion::factory()->create(['lead_id' => $lead->id]);
+        $foreign = LeadQuestion::factory()->create();
+        $question->recordAnswer(QuestionStatus::Answered, 'In KG and square feet');
+        $add = fn (array $data) => $this->questions($lead)
+            ->callAction(TestAction::make('addRequirement')->table($question), data: ['title' => 'Two units', ...$data]);
+
+        $add(['lead_question_id' => $foreign->id])->assertHasFormErrors(['lead_question_id']);
+        $add([])->assertHasNoFormErrors();
+
+        $requirement = $lead->requirements()->sole();
+        $this->assertSame(['Two units', 'In KG and square feet'], [$requirement->title, $requirement->description]);
+        $this->assertTrue($requirement->question->is($question));
+    }
+
+    public function test_the_summary_shows_confirmed_requirements_and_open_questions(): void
+    {
+        $lead = Lead::factory()->create();
+        $lead->requirements()->create(['title' => 'Agreed feature', 'status' => 'confirmed']);
+        $lead->requirements()->create(['title' => 'Refused feature', 'status' => 'rejected']);
+        [$open, $answered] = LeadQuestion::factory()->count(2)->create(['lead_id' => $lead->id])->all();
+        $open->recordAnswer(QuestionStatus::NeedsClarification, 'In KG', 'Also for sheets?');
+        $answered->recordAnswer(QuestionStatus::Answered, 'Yes');
+
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction(TestAction::make('updateRequirements')->schemaComponent(), data: ['business_rules' => 'Waste is sold by KG', 'technical_notes' => 'Needs offline mode'])
+            ->assertHasNoFormErrors()
+            ->assertSchemaComponentStateSet('confirmed', ['Agreed feature'], 'infolist')
+            ->assertSchemaComponentStateSet('still_to_ask', ["{$open->text} (Also for sheets?)"], 'infolist');
+
+        $message = $lead->refresh()->whatsappSummary();
+        $this->assertStringContainsString('Waste is sold by KG', $message);
+        $this->assertStringNotContainsString('Needs offline mode', $message);
+    }
+
     public function test_answers_stay_on_a_converted_lead_which_can_no_longer_be_deleted(): void
     {
         $this->actingAs(User::factory()->admin()->create());

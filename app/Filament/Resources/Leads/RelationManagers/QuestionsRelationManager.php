@@ -2,8 +2,11 @@
 
 namespace App\Filament\Resources\Leads\RelationManagers;
 
+use App\Enums\Priority;
 use App\Enums\QuestionCategory;
 use App\Enums\QuestionStatus;
+use App\Enums\RequirementStatus;
+use App\Filament\Forms\BusinessFields;
 use App\Filament\Forms\QuestionFields;
 use App\Models\Lead;
 use App\Models\LeadQuestion;
@@ -19,6 +22,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
@@ -132,7 +136,9 @@ class QuestionsRelationManager extends RelationManager
                 $this->answerAction(),
                 ActionGroup::make([
                     ViewAction::make()->label('Answers so far')->slideOver()->schema(fn () => static::details()),
-                    EditAction::make()->modalDescription('This changes the question for this lead only, not in the question bank.'),
+                    $this->addRequirementAction(),
+                    EditAction::make()->modalDescription('This changes the question for this lead only, not in the question bank.')
+                        ->after(fn () => $this->dispatch('profile-updated')),
                     DeleteAction::make()->after(fn () => $this->dispatch('profile-updated')),
                 ]),
             ]);
@@ -173,6 +179,31 @@ class QuestionsRelationManager extends RelationManager
                 } else {
                     Notification::make()->title('Answer saved')->success()->send();
                 }
+            });
+    }
+
+    /** Turns what the lead answered into a requirement that remembers the question. */
+    private function addRequirementAction(): Action
+    {
+        return Action::make('addRequirement')
+            ->authorize('update')
+            ->label('Add as requirement')
+            ->icon(Heroicon::OutlinedClipboardDocumentList)
+            ->visible(fn (LeadQuestion $record) => $record->answers->isNotEmpty())
+            ->modalSubmitActionLabel('Add')
+            ->fillForm(fn (LeadQuestion $record) => [
+                'description' => $record->answers->first()->answer,
+                'priority' => Priority::Medium->value,
+                'status' => RequirementStatus::New->value,
+                'activity_id' => $record->answers->first()->activity_id,
+                'lead_question_id' => $record->id,
+            ])
+            ->schema(fn () => [Grid::make(2)->schema(BusinessFields::requirement($this->ownerRecord))])
+            ->action(function (array $data): void {
+                $this->ownerRecord->requirements()->create($data);
+                $this->dispatch('profile-updated');
+
+                Notification::make()->title('Requirement added')->success()->send();
             });
     }
 

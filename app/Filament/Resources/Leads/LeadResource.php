@@ -98,7 +98,8 @@ class LeadResource extends Resource
                 Group::make([
                     Section::make('Business')->columns(2)->schema(LeadFields::business()),
                     Section::make('Primary contact')->description('One way to reach them is enough. Add other people under Contacts on the lead.')->columns(2)->schema(LeadFields::primaryContact()),
-                    Section::make('Requirements')->columns(2)->collapsible()->schema(LeadFields::requirements()),
+                    Section::make('Business understanding')->columns(2)->collapsible()->schema(LeadFields::understanding()),
+                    Section::make('Requirements summary')->collapsible()->schema(LeadFields::requirements()),
                 ])->columnSpan(2),
                 Section::make('Responsible')->schema([LeadFields::assignee()])->visible(fn () => auth()->user()->isAdmin()),
             ]);
@@ -120,9 +121,10 @@ class LeadResource extends Resource
                             ->badge(fn (Lead $record) => $record->questions()->open()->count() ?: null)
                             ->badgeTooltip('Questions still to ask')
                             ->schema([
-                                static::requirements(),
+                                static::understanding(),
                                 BusinessProfile::panel(QuestionsRelationManager::class, ViewLead::class),
                                 BusinessProfile::panel(RequirementsRelationManager::class, ViewLead::class),
+                                static::summary(),
                             ]),
                         Tab::make('Documents')->icon(Heroicon::OutlinedPaperClip)
                             ->badge(fn (Lead $record) => $record->documents()->count() ?: null)
@@ -184,20 +186,39 @@ class LeadResource extends Resource
         ];
     }
 
-    private static function requirements(): Section
+    private static function understanding(): Section
     {
         return Section::make('Business understanding')
             ->collapsible()
-            ->headerActions([LeadActions::updateRequirements()])
+            ->headerActions([LeadActions::updateBusiness()])
             ->columns(2)
             ->schema([
-                ...collect(Lead::REQUIREMENTS)->except(['budget', 'deadline', 'observations'])
-                    ->map(fn (string $label, string $field) => BusinessProfile::longText($field, $label))
-                    ->values()->all(),
+                ...static::answers(array_diff(array_keys(Lead::REQUIREMENTS), Lead::SUMMARY, ['budget', 'deadline'])),
                 TextEntry::make('budget')->placeholder('—'),
                 TextEntry::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('—'),
-                BusinessProfile::longText('observations', Lead::REQUIREMENTS['observations']),
             ]);
+    }
+
+    /** What to build and what is still unknown. Confirmed points and open questions come from the lists above it. */
+    private static function summary(): Section
+    {
+        return Section::make('Requirements summary')
+            ->collapsible()
+            ->headerActions([LeadActions::updateRequirements()])
+            ->schema([
+                ...static::answers(['required_features', 'business_rules']),
+                TextEntry::make('confirmed')->label('Confirmed requirements')->placeholder('Nothing confirmed yet')->bulleted()
+                    ->state(fn (Lead $record) => $record->requirements()->confirmed()->oldest('id')->pluck('title')->all()),
+                TextEntry::make('still_to_ask')->placeholder('No open questions')->bulleted()->color('warning')
+                    ->state(fn (Lead $record) => $record->openQuestionLines()),
+                ...static::answers(['technical_notes', 'observations']),
+            ]);
+    }
+
+    /** @param  array<int, string>  $fields @return array<int, TextEntry> */
+    private static function answers(array $fields): array
+    {
+        return array_map(fn (string $field) => BusinessProfile::longText($field, Lead::REQUIREMENTS[$field]), array_values($fields));
     }
 
     public static function table(Table $table): Table
@@ -206,7 +227,7 @@ class LeadResource extends Resource
             ->modifyQueryUsing(fn (Builder $query) => $query
                 ->with(['assignee', 'participants'])
                 ->withNextTask()
-                ->withMax(['activities as last_contact_at' => fn (Builder $q) => $q->whereIn('type', ActivityType::contacts())], 'happened_at'))
+                ->withMax(['activities as last_contact_at' => fn (Builder $q) => $q->held()->whereIn('type', ActivityType::contacts())], 'happened_at'))
             ->defaultSort(fn (Builder $query) => $query->orderByRaw('next_task_at IS NULL')->orderBy('next_task_at')->orderByDesc('id'))
             ->columns([
                 TextColumn::make('name')->label('Lead')->searchable(['name', 'business_name'])->sortable()->weight('bold')

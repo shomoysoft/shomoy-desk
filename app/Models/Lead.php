@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
     'name', 'phone', 'whatsapp', 'messenger_url', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to',
     'business_name', 'business_type', 'website', 'business_overview', 'current_process', 'problems', 'solution_needed',
     'required_features', 'budget', 'deadline', 'observations', 'notes', 'lost_reason',
+    'products_services', 'current_tools', 'business_rules', 'technical_notes',
 ])]
 class Lead extends Model
 {
@@ -39,17 +40,24 @@ class Lead extends Model
     /** What we learn about the business, with the label used on the profile and in summaries. */
     public const REQUIREMENTS = [
         'business_overview' => 'What the business does',
+        'products_services' => 'Products and services',
         'current_process' => 'How they manage it now',
+        'current_tools' => 'Software and tools they use',
         'problems' => 'Problems they are facing',
         'solution_needed' => 'Solution they need',
         'required_features' => 'Features they asked for',
+        'business_rules' => 'Business rules and calculations',
         'budget' => 'Budget',
         'deadline' => 'Expected timeline',
+        'technical_notes' => 'Technical notes',
         'observations' => 'Our observations and recommendations',
     ];
 
+    /** The part of REQUIREMENTS that describes what to build; the rest describes the business. */
+    public const SUMMARY = ['required_features', 'business_rules', 'technical_notes', 'observations'];
+
     /** Answers that are for us only and never go into a message to the lead. */
-    private const INTERNAL = ['budget', 'observations'];
+    private const INTERNAL = ['budget', 'technical_notes', 'observations'];
 
     /** Suggestions for the "interest" field; any free text is allowed. */
     public const SERVICES = [
@@ -238,8 +246,10 @@ class Lead extends Model
         $this->unsetRelation('nextTask');
     }
 
+    /** Nothing is planned any more: planned meetings go too. */
     public function cancelOpenTasks(): void
     {
+        $this->activities()->planned()->get()->each->cancelMeeting();
         $this->tasks()->open()->get()->each->update(['status' => TaskStatus::Cancelled]);
         $this->unsetRelation('nextTask');
     }
@@ -290,6 +300,8 @@ class Lead extends Model
      * @param  array<string, mixed>  $details  More about the interaction: subject, direction, our_questions, decisions
      * @param  array<int, int|string>  $contactIds  Who took part
      * @param  array<string, string>  $files  Path on the private disk => original file name
+     * @param  Activity|null  $meeting  The planned meeting this is the result of
+     * @param  array<int, int|string>|null  $staffIds  Colleagues who took part; null leaves them as they are
      */
     public function logContact(
         ActivityType $type,
@@ -303,11 +315,13 @@ class Lead extends Model
         array $details = [],
         array $contactIds = [],
         array $files = [],
+        ?Activity $meeting = null,
+        ?array $staffIds = null,
     ): void {
         // Talking to a new or lost lead makes it "Contacted" unless another status was chosen.
         $stage ??= in_array($this->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $this->stage;
 
-        DB::transaction(function () use ($type, $summary, $nextFollowUp, $clientNotes, $nextAction, $stage, $lostReason, $at, $details, $contactIds, $files) {
+        DB::transaction(function () use ($type, $summary, $nextFollowUp, $clientNotes, $nextAction, $stage, $lostReason, $at, $details, $contactIds, $files, $meeting, $staffIds) {
             $this->recordInteraction([
                 ...$details,
                 'type' => $type,
@@ -316,10 +330,62 @@ class Lead extends Model
                 'next_action' => $nextAction,
                 'follow_up_date' => $stage->isOpen() ? $nextFollowUp : null,
                 'happened_at' => $at ?? now(),
-            ], $contactIds, $files);
+            ], $contactIds, $files, $meeting, $staffIds);
 
             $this->update(['stage' => $stage, 'lost_reason' => $lostReason]);
         });
+    }
+
+    /**
+     * Plan a meeting, with a task that reminds of it.
+     *
+     * @param  array<int, int|string>  $contactIds
+     * @param  array<int, int|string>  $staffIds
+     */
+    public function planMeeting(
+        ActivityType $type,
+        string $subject,
+        CarbonInterface $at,
+        ?string $agenda = null,
+        array $contactIds = [],
+        array $staffIds = [],
+        ?User $remind = null,
+        bool $changeStatus = false,
+    ): Activity {
+        return DB::transaction(function () use ($type, $subject, $at, $agenda, $contactIds, $staffIds, $remind, $changeStatus) {
+            $meeting = $this->activities()->create([
+                'type' => $type,
+                'is_planned' => true,
+                'subject' => $subject,
+                'agenda' => $agenda,
+                'description' => '',
+                'happened_at' => $at,
+            ]);
+            $meeting->contacts()->sync($this->contacts()->whereKey($contactIds)->pluck('id'));
+            $meeting->staff()->sync($staffIds);
+
+            $this->tasks()->create([
+                'title' => mb_substr("Meeting: {$subject}", 0, 255),
+                'due_at' => $at,
+                'assigned_to' => $remind?->id,
+                'activity_id' => $meeting->id,
+            ]);
+            $this->unsetRelation('nextTask');
+
+            if ($changeStatus) {
+                $this->update(['stage' => LeadStage::MeetingScheduled]);
+            }
+
+            return $meeting;
+        });
+    }
+
+    /** What we still have to ask, one line per question. @return array<int, string> */
+    public function openQuestionLines(): array
+    {
+        return $this->questions()->open()->get()
+            ->map(fn (LeadQuestion $question) => $question->text.($question->clarification ? " ({$question->clarification})" : ''))
+            ->all();
     }
 
     /**

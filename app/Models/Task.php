@@ -118,6 +118,15 @@ class Task extends Model
         });
 
         static::updated(function (Task $task) {
+            // Moving the reminder of a planned meeting moves the meeting.
+            if ($task->wasChanged('due_at') && $task->activity_id && $task->status->isOpen()) {
+                $meeting = $task->interaction()->planned()->first();
+
+                if ($meeting?->happened_at->equalTo($task->getOriginal('due_at'))) {
+                    $meeting->update(['happened_at' => $task->due_at]);
+                }
+            }
+
             if ($task->wasChanged('status') && $task->status === TaskStatus::Completed) {
                 Activity::log("Task completed: {$task->title}", client: $task->client, lead: $task->lead);
             }

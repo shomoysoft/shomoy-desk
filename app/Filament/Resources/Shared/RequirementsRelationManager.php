@@ -48,7 +48,7 @@ class RequirementsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('title')
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead', 'client', 'contact', 'interaction']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead', 'client', 'contact', 'interaction', 'question']))
             ->defaultSort('id')
             ->emptyStateHeading('No requirements yet')
             ->emptyStateDescription('Write down each thing the client needs, such as "Reports for expenses and profit".')
@@ -61,6 +61,9 @@ class RequirementsRelationManager extends RelationManager
                     ->description(fn (Requirement $record) => $record->interaction
                         ? $record->interaction->type->getLabel().', '.$record->interaction->happened_at->format('d M Y')
                         : null),
+                // People on the client page may not have access to the lead.
+                TextColumn::make('question.text')->label('From question')->wrap()->placeholder('—')
+                    ->visible($this->ownerRecord instanceof Lead)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('notes')->wrap()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
@@ -75,7 +78,7 @@ class RequirementsRelationManager extends RelationManager
                     ->after(fn () => $this->dispatch('profile-updated')),
             ])
             ->recordActions([
-                EditAction::make()->iconButton(),
+                EditAction::make()->iconButton()->after(fn () => $this->dispatch('profile-updated')),
                 DeleteAction::make()->iconButton()->after(fn () => $this->dispatch('profile-updated')),
             ]);
     }

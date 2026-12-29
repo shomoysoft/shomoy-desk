@@ -54,17 +54,29 @@ class LeadFields
         ];
     }
 
-    /** @return array<int, Component> */
-    public static function requirements(): array
+    /** What we learn about the business. @return array<int, Component> */
+    public static function understanding(): array
     {
         return [
             static::requirement('business_overview', 'e.g. Sells clothes from 2 shops with 6 staff'),
+            static::requirement('products_services', 'e.g. Ready-made clothes, tailoring, wholesale orders'),
             static::requirement('current_process', 'e.g. Writes a cash memo by hand, keeps dues in a khata'),
+            static::requirement('current_tools', 'e.g. Excel for stock, bKash, a Facebook page'),
             static::requirement('problems', 'e.g. Memos get lost and the daily total is often wrong'),
             static::requirement('solution_needed', 'e.g. Shop software, or an AI assistant that answers Facebook messages'),
-            static::requirement('required_features', 'e.g. Print invoices, track stock, see dues'),
             TextInput::make('budget')->placeholder('e.g. 50,000–80,000')->maxLength(255),
             TextInput::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('e.g. Before Ramadan')->maxLength(255),
+        ];
+    }
+
+    /** What we have to build. @return array<int, Component> */
+    public static function requirements(): array
+    {
+        return [
+            static::requirement('required_features', 'e.g. Print invoices, track stock, see dues'),
+            static::requirement('business_rules', 'e.g. Waste = sheet size − sold size; 5% discount above 10,000'),
+            static::requirement('technical_notes', 'e.g. Must work offline, needs a barcode printer')
+                ->helperText('For your team only. Never sent to the client.'),
             static::requirement('observations', 'Who decides, what we suggest, anything to be careful about')
                 ->helperText('For your team only. Never sent to the client.'),
         ];

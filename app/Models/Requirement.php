@@ -7,13 +7,14 @@ use App\Enums\RequirementStatus;
 use App\Models\Concerns\BelongsToBusiness;
 use Database\Factories\RequirementFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** One thing the business needs, and who told us. */
 #[Fillable([
-    'client_id', 'lead_id', 'contact_id', 'activity_id', 'title', 'description', 'category', 'priority', 'status', 'notes',
+    'client_id', 'lead_id', 'contact_id', 'activity_id', 'lead_question_id', 'title', 'description', 'category', 'priority', 'status', 'notes',
 ])]
 class Requirement extends Model
 {
@@ -51,9 +52,25 @@ class Requirement extends Model
         return $this->belongsTo(Activity::class, 'activity_id');
     }
 
+    /** The prepared question whose answer showed the need. */
+    public function question(): BelongsTo
+    {
+        return $this->belongsTo(LeadQuestion::class, 'lead_question_id');
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * What the business agreed to, whether or not it is built already.
+     *
+     * @param  Builder<Requirement>  $query
+     */
+    public function scopeConfirmed(Builder $query): void
+    {
+        $query->whereIn('status', [RequirementStatus::Confirmed, RequirementStatus::InProgress, RequirementStatus::Done]);
     }
 
     protected static function booted(): void

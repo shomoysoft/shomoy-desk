@@ -205,7 +205,7 @@ class LeadTest extends TestCase
         $lead = Lead::factory()->create(['stage' => LeadStage::Interested]);
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction(TestAction::make('updateRequirements')->schemaComponent(), data: ['problems' => 'Dues are forgotten', 'budget' => '50,000'])
+            ->callAction(TestAction::make('updateBusiness')->schemaComponent(), data: ['problems' => 'Dues are forgotten', 'budget' => '50,000'])
             ->assertHasNoFormErrors();
 
         $this->assertSame('Dues are forgotten', $lead->refresh()->problems);

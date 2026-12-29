@@ -51,6 +51,7 @@ class ActivitiesRelationManager extends RelationManager
                     ->description(fn (Activity $record) => $record->happened_at->diffForHumans()),
                 TextColumn::make('type')->badge(),
                 TextColumn::make('description')->wrap()
+                    ->state(fn (Activity $record) => $record->description ?: $record->title())
                     // On a client timeline, show which project the entry belongs to.
                     ->description(fn (Activity $record) => implode(' · ', array_filter([
                         $this->ownerRecord instanceof Client ? $record->project?->code : null,
@@ -65,7 +66,7 @@ class ActivitiesRelationManager extends RelationManager
                 CreateAction::make()->authorize(fn () => auth()->user()->can('update', $this->ownerRecord))->label('Add note')->icon(Heroicon::OutlinedPencilSquare)->modalHeading('Add to timeline'),
             ])
             ->recordActions([
-                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => array_key_exists($record->type->value, ActivityType::manual())),
+                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => ! $record->is_planned && array_key_exists($record->type->value, ActivityType::manual())),
             ])
             ->paginated([10, 25, 50]);
     }
