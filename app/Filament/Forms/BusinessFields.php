@@ -24,7 +24,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 
-/** Form fields for the contacts, interactions, activities and requirements of a lead or client. */
+/** Form fields for the contacts, interactions, tasks and requirements of a lead or client. */
 class BusinessFields
 {
     /** @return array<int, Component> */

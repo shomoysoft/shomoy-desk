@@ -5,7 +5,7 @@ namespace App\Enums;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 
-/** How urgent an activity or requirement is. */
+/** How urgent a task or requirement is. */
 enum Priority: string implements HasColor, HasLabel
 {
     case Low = 'low';

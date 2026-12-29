@@ -105,7 +105,7 @@ class ContactsRelationManager extends RelationManager
                         ->disabled(fn (Contact $record) => $record->isPrimary())
                         ->tooltip(fn (Contact $record) => $record->isPrimary() ? 'Make another contact the primary one first' : null)
                         ->requiresConfirmation()
-                        ->modalDescription('Past interactions and activities stay as they are. The contact can no longer be chosen for new ones.')
+                        ->modalDescription('Past interactions and tasks stay as they are. The contact can no longer be chosen for new ones.')
                         ->action(fn (Contact $record) => $record->update(['is_active' => false])),
                     Action::make('activate')
                         ->authorize('update')

@@ -306,7 +306,7 @@ class BusinessProfileTest extends TestCase
         $this->assertNotNull($upcoming->completed_at);
         $this->assertFalse(auth()->user()->can('delete', $upcoming));
         $this->assertTrue(auth()->user()->can('delete', $overdue));
-        $this->assertTrue($client->activities()->where('description', "Activity completed: {$upcoming->title}")->exists());
+        $this->assertTrue($client->activities()->where('description', "Task completed: {$upcoming->title}")->exists());
 
         $upcoming->update(['status' => TaskStatus::InProgress]);
         $this->assertNull($upcoming->completed_at);

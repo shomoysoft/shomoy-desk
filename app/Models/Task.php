@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Something that needs to happen for a lead or client. Shown as "Activity"; the Activity model is the timeline. */
+/** Something that needs to happen for a lead or client. The Activity model is the timeline. */
 #[Fillable([
     'client_id', 'lead_id', 'contact_id', 'activity_id', 'title', 'description', 'assigned_to', 'due_at', 'priority', 'status',
     'completion_notes',
@@ -116,7 +116,7 @@ class Task extends Model
 
         static::updated(function (Task $task) {
             if ($task->wasChanged('status') && $task->status === TaskStatus::Completed) {
-                Activity::log("Activity completed: {$task->title}", client: $task->client, lead: $task->lead);
+                Activity::log("Task completed: {$task->title}", client: $task->client, lead: $task->lead);
             }
         });
     }

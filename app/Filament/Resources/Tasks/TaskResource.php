@@ -33,14 +33,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
 use UnitEnum;
 
-/** Follow-up activities of all leads and clients. They are added on the profile of the lead or client. */
+/** Follow-up tasks of all leads and clients. They are added on the profile of the lead or client. */
 class TaskResource extends Resource
 {
     protected static ?string $model = Task::class;
 
     protected static ?string $slug = 'activities';
 
-    protected static ?string $modelLabel = 'activity';
+    protected static ?string $modelLabel = 'task';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
@@ -53,7 +53,7 @@ class TaskResource extends Resource
         return parent::getEloquentQuery()->visibleTo(auth()->user());
     }
 
-    /** Activities are added on the profile of a lead or client. */
+    /** Tasks are added on the profile of a lead or client. */
     public static function canCreate(): bool
     {
         return false;
@@ -87,10 +87,10 @@ class TaskResource extends Resource
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead', 'client', 'contact', 'assignee']))
             ->defaultSort('due_at')
             ->recordClasses(fn (Task $record) => $record->isOverdue() ? 'overdue-row' : null)
-            ->emptyStateHeading('No activities here')
-            ->emptyStateDescription($showBusiness ? 'Activities are added on the profile of a lead or client.' : 'Press "Add activity" to plan what needs to happen next.')
+            ->emptyStateHeading('No tasks here')
+            ->emptyStateDescription($showBusiness ? 'Tasks are added on the profile of a lead or client.' : 'Press "Add task" to plan what needs to happen next.')
             ->columns([
-                TextColumn::make('title')->label('Activity')->weight('bold')->wrap()->searchable()
+                TextColumn::make('title')->label('Task')->weight('bold')->wrap()->searchable()
                     ->description(fn (Task $record) => $record->contact ? "With {$record->contact->name}" : null),
                 TextColumn::make('business')->label('Lead / client')->visible($showBusiness)
                     ->state(fn (Task $record) => $record->businessName())
@@ -136,7 +136,7 @@ class TaskResource extends Resource
             ]);
     }
 
-    /** What is still to do comes first; completed and cancelled activities stay in their own tabs. @return array<string, Tab> */
+    /** What is still to do comes first; completed and cancelled tasks stay in their own tabs. @return array<string, Tab> */
     public static function tabs(Builder $query): array
     {
         $overdue = (clone $query)->overdue()->count();

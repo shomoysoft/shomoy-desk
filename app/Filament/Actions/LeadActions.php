@@ -108,7 +108,7 @@ class LeadActions
             ->label('Convert to client')
             ->icon(Heroicon::OutlinedArrowRightCircle)
             ->visible(fn (Lead $record) => ! $record->isConverted() && $record->stage !== LeadStage::Lost)
-            ->modalDescription('Creates a project for proposals, payment requests and receipts. Contacts, interactions, activities, requirements and documents are kept.')
+            ->modalDescription('Creates a project for proposals, payment requests and receipts. Contacts, interactions, tasks, requirements and documents are kept.')
             ->modalSubmitActionLabel('Convert')
             ->fillForm(fn (Lead $record) => [
                 'client_id' => $matchingId = static::ownMatchingClient($record)?->id,

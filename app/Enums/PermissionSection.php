@@ -33,8 +33,8 @@ enum PermissionSection: string implements HasLabel
     public function description(): string
     {
         return match ($this) {
-            self::Leads => 'Only leads assigned to the employee, with the call guide, contacts, interactions, activities, requirements and files. Edit is needed to add any of these. Anyone can update an activity assigned to them.',
-            self::Clients => 'Only clients assigned to the employee, with contacts, interactions, activities, requirements and timeline. Edit is needed to add any of these.',
+            self::Leads => 'Only leads assigned to the employee, with the call guide, contacts, interactions, tasks, requirements and files. Edit is needed to add any of these. Anyone can update a task assigned to them.',
+            self::Clients => 'Only clients assigned to the employee, with contacts, interactions, tasks, requirements and timeline. Edit is needed to add any of these.',
             self::Projects => 'Only projects assigned to the employee or of their own clients: status, schedule and timeline, without prices.',
             self::Proposals => 'Only for projects the employee can see. Shows the prices in each proposal, and the client\'s contact details in the PDF.',
             self::PaymentRequests => 'Only for projects the employee can see. Shows the amount of each request, and the client\'s contact details in the PDF.',

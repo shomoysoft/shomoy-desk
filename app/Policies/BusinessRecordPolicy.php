@@ -6,7 +6,7 @@ use App\Enums\PermissionSection;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
-/** Contacts, activities and requirements follow the lead or client they belong to. */
+/** Contacts, tasks and requirements follow the lead or client they belong to. */
 abstract class BusinessRecordPolicy
 {
     /** These lists are only shown inside a lead or client the user can already open. */

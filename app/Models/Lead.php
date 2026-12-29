@@ -167,7 +167,7 @@ class Lead extends Model
         return 'leads/'.$this->getKey();
     }
 
-    /** The follow-up date of the lead or its first open activity, whichever is earlier. */
+    /** The follow-up date of the lead or its first open task, whichever is earlier. */
     public function nextFollowUpAt(): ?CarbonInterface
     {
         return collect([$this->next_follow_up_date, $this->nextTaskDueAt()])->filter()->sort()->first();

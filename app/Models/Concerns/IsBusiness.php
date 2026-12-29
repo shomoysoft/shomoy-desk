@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What a lead and a client have in common: contacts, interactions, activities and requirements.
+ * What a lead and a client have in common: contacts, interactions, tasks and requirements.
  *
  * The contact columns on the lead or client itself are a copy of the primary contact, used by lists, search and PDFs.
  */
@@ -60,7 +60,7 @@ trait IsBusiness
         return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
     }
 
-    /** Follow-up activities. */
+    /** Follow-up tasks. */
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);

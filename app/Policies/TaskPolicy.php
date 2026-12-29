@@ -7,7 +7,7 @@ use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
-/** The person an activity is assigned to can always see it and report progress, even without access to the lead or client. */
+/** The person a task is assigned to can always see it and report progress, even without access to the lead or client. */
 class TaskPolicy extends BusinessRecordPolicy
 {
     public function viewAny(User $user): bool
@@ -26,7 +26,7 @@ class TaskPolicy extends BusinessRecordPolicy
         return $this->isAssigned($user, $record) || $this->update($user, $record);
     }
 
-    /** Completed activities are part of the history. */
+    /** Completed tasks are part of the history. */
     public function delete(User $user, Model $record): bool
     {
         return $record->status !== TaskStatus::Completed && parent::delete($user, $record);

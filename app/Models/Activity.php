@@ -63,7 +63,7 @@ class Activity extends Model
         return $this->hasMany(Document::class);
     }
 
-    /** The follow-up activities that came out of the conversation. */
+    /** The follow-up tasks that came out of the conversation. */
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);

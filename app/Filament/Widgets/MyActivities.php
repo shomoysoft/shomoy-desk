@@ -7,14 +7,14 @@ use App\Models\Task;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
 
-/** Activities assigned to the signed-in person: overdue first, then the next seven days. */
+/** Tasks assigned to the signed-in person: overdue first, then the next seven days. */
 class MyActivities extends TableWidget
 {
     protected static ?int $sort = -1;
 
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?string $heading = 'My activities';
+    protected static ?string $heading = 'My tasks';
 
     public static function canView(): bool
     {
@@ -29,6 +29,6 @@ class MyActivities extends TableWidget
             ->paginated([5, 10, 25])
             ->defaultPaginationPageOption(5)
             ->emptyStateHeading('Nothing due this week')
-            ->emptyStateDescription('Activities assigned to you appear here seven days before they are due.');
+            ->emptyStateDescription('Tasks assigned to you appear here seven days before they are due.');
     }
 }

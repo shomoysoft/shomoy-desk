@@ -108,7 +108,7 @@ class InteractionsRelationManager extends RelationManager
                     ->schema(fn (Activity $record) => [
                         Grid::make(2)->schema([
                             ...BusinessFields::interaction($this->ownerRecord, $record),
-                            // On a client the follow-up is an activity, which has its own date.
+                            // On a client the follow-up is a task, which has its own date.
                             LeadFields::followUp('follow_up_date')->visible((bool) $record->lead_id),
                             BusinessFields::interactionDetails($this->ownerRecord, $record),
                         ]),

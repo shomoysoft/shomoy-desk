@@ -32,7 +32,7 @@ class BusinessProfile
             Tab::make('Interactions')->icon(Heroicon::OutlinedChatBubbleLeftRight)
                 ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
                 ->schema([static::panel(InteractionsRelationManager::class, $page)]),
-            Tab::make('Activities')->icon(Heroicon::OutlinedClipboardDocumentCheck)
+            Tab::make('Tasks')->icon(Heroicon::OutlinedClipboardDocumentCheck)
                 ->badge(fn (Lead|Client $record) => $record->tasks()->open()->count() ?: null)
                 ->badgeColor(fn (Lead|Client $record) => $record->tasks()->overdue()->exists() ? 'danger' : 'primary')
                 ->schema([static::panel(TasksRelationManager::class, $page)]),
@@ -79,7 +79,7 @@ class BusinessProfile
                 ->state(fn (Lead|Client $record) => $record->nextFollowUpAt())
                 ->date('d M Y')
                 ->color(fn (Lead|Client $record) => $record->nextFollowUpAt()?->isBefore(today()) ? 'danger' : null),
-            TextEntry::make('pending_activities')
+            TextEntry::make('pending_tasks')
                 ->state(function (Lead|Client $record) {
                     $overdue = $record->tasks()->overdue()->count();
 

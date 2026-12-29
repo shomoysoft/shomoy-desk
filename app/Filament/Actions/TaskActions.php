@@ -10,7 +10,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Support\Icons\Heroicon;
 
-/** Reporting progress on a follow-up activity. */
+/** Reporting progress on a follow-up task. */
 class TaskActions
 {
     public static function complete(): Action
@@ -27,7 +27,7 @@ class TaskActions
                 Textarea::make('completion_notes')->placeholder('What was the result?')->rows(3)->maxLength(10000),
             ])
             ->action(fn (Task $record, array $data) => $record->update([...$data, 'status' => TaskStatus::Completed]))
-            ->successNotificationTitle('Activity completed')
+            ->successNotificationTitle('Task completed')
             ->after(fn (Action $action) => $action->success());
     }
 

@@ -59,7 +59,7 @@ class LeadTest extends TestCase
 
         $this->get(LeadResource::getUrl('index'))->assertOk();
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()
-            ->assertSee(['Overview', 'Contacts', 'Interactions', 'Activities', 'Requirements', 'Documents', 'Proposals'])
+            ->assertSee(['Overview', 'Contacts', 'Interactions', 'Tasks', 'Requirements', 'Documents', 'Proposals'])
             ->assertSee('Stock, sales and due tracking')
             ->assertSee('<b>Dues</b>')
             ->assertSee('<i>First</i>')

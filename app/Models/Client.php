@@ -83,7 +83,7 @@ class Client extends Model
     }
 
     /**
-     * Record a conversation. A follow-up date becomes an activity for the person who wrote it down.
+     * Record a conversation. A follow-up date becomes a task for the person who wrote it down.
      *
      * @param  array<string, mixed>  $attributes
      * @param  array<int, int|string>  $contactIds
@@ -141,7 +141,7 @@ class Client extends Model
             client: $client,
         ));
 
-        // The database refuses to delete a client that has activities or requirements, or people we talked to.
+        // The database refuses to delete a client that has tasks or requirements, or people we talked to.
         static::deleting(function (Client $client) {
             $client->contacts()->whereNotNull('lead_id')->update(['client_id' => null]);
             $client->contacts()->delete();

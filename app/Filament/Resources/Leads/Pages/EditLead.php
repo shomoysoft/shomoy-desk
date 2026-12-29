@@ -17,7 +17,7 @@ class EditLead extends EditRecord
             ViewAction::make(),
             DeleteAction::make()
                 ->disabled(fn () => $this->mustBeKept())
-                ->tooltip(fn () => $this->mustBeKept() ? 'Leads with interactions, activities, requirements or documents cannot be deleted. Change the status to Lost instead.' : null)
+                ->tooltip(fn () => $this->mustBeKept() ? 'Leads with interactions, tasks, requirements or documents cannot be deleted. Change the status to Lost instead.' : null)
                 ->modalDescription('This permanently deletes the lead and its contacts, unless it was converted to a client.'),
         ];
     }

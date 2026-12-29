@@ -49,7 +49,7 @@ class InteractionActions
                     ...BusinessFields::interaction($record),
                     ...($record instanceof Lead ? static::leadOutcome() : [
                         LeadFields::followUp('follow_up_date')->minDate(today())->columnSpanFull()
-                            ->helperText('Adds a follow-up activity for you on this date.'),
+                            ->helperText('Adds a follow-up task for you on this date.'),
                     ]),
                     BusinessFields::interactionDetails($record),
                 ]),

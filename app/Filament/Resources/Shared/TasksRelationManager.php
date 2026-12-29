@@ -23,7 +23,7 @@ class TasksRelationManager extends RelationManager
 {
     protected static string $relationship = 'tasks';
 
-    protected static ?string $title = 'Activities';
+    protected static ?string $title = 'Tasks';
 
     public function isReadOnly(): bool
     {
@@ -38,11 +38,11 @@ class TasksRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return TaskResource::taskTable($table, showBusiness: false)
-            ->modelLabel('activity')
+            ->modelLabel('task')
             ->headerActions([
                 CreateAction::make()
                     ->authorize(fn () => auth()->user()->can('update', $this->ownerRecord))
-                    ->label('Add activity')
+                    ->label('Add task')
                     ->icon(Heroicon::OutlinedPlus)
                     ->schema(fn () => [Grid::make(2)->schema(BusinessFields::task($this->ownerRecord))])
                     ->after(fn () => $this->dispatch('profile-updated')),
