@@ -33,6 +33,7 @@ use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
@@ -84,7 +85,9 @@ class ProjectResource extends Resource
                         ->schema([
                             Select::make('client_id')
                                 ->label('Client')
-                                ->relationship('client', 'company_name')
+                                // A project keeps its client, even when that is not one of the user's own.
+                                ->relationship('client', 'company_name', fn (Builder $query, ?Project $record) => $query
+                                    ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('clients.id', $record?->client_id)))
                                 ->searchable()
                                 ->preload()
                                 ->required()
@@ -142,10 +145,10 @@ class ProjectResource extends Resource
                         TextEntry::make('status')->badge(),
                         TextEntry::make('type')->placeholder('—'),
                         TextEntry::make('client.company_name')->label('Client')
-                            ->url(fn (Project $record) => ClientResource::canAccess() ? ClientResource::getUrl('view', ['record' => $record->client_id]) : null)
+                            ->url(fn (Project $record) => auth()->user()->can('view', $record->client) ? ClientResource::getUrl('view', ['record' => $record->client_id]) : null)
                             ->color('primary'),
                         TextEntry::make('client.contact_person')->label('Contact person')->placeholder('—')
-                            ->visible(fn () => ClientResource::canAccess())
+                            ->visible(fn (Project $record) => auth()->user()->can('view', $record->client))
                             ->helperText(fn (Project $record) => $record->client->phone),
                         TextEntry::make('assignee.name')->label('Assigned to')->placeholder('—')
                             ->helperText(fn (Project $record) => $record->team),
@@ -216,7 +219,7 @@ class ProjectResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->options(ProjectStatus::class)->multiple(),
-                SelectFilter::make('client_id')->label('Client')->relationship('client', 'company_name')->searchable()->preload(),
+                SelectFilter::make('client_id')->label('Client')->relationship('client', 'company_name', fn (Builder $query) => $query->visibleTo(auth()->user()))->searchable()->preload(),
                 SelectFilter::make('assigned_to')->label('Assigned to')->relationship('assignee', 'name'),
             ])
             ->recordActions([

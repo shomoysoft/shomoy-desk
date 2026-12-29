@@ -11,10 +11,8 @@ use App\Models\Client;
 use App\Models\Document;
 use App\Models\Lead;
 use App\Models\Project;
-use App\Models\User;
 use App\Services\LeadConverter;
 use Filament\Actions\Action;
-use Filament\Actions\BulkAction;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -25,7 +23,6 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
@@ -178,7 +175,7 @@ class LeadActions
             ->modalDescription('Creates a project for proposals, payment requests and receipts. Communications, requirements and documents are kept.')
             ->modalSubmitActionLabel('Convert')
             ->fillForm(fn (Lead $record) => [
-                'client_id' => LeadConverter::matchingClient($record)?->id,
+                'client_id' => static::ownMatchingClient($record)?->id,
                 'company_name' => $record->business_name ?: $record->name,
                 'project_name' => trim(($record->business_name ?: $record->name).' '.($record->interest ?: 'Software')),
                 'type' => $record->interest,
@@ -187,7 +184,7 @@ class LeadActions
             ->schema([
                 Select::make('client_id')
                     ->label('Existing client')
-                    ->options(fn () => Client::orderBy('company_name')->pluck('company_name', 'id'))
+                    ->options(fn () => Client::visibleTo(auth()->user())->orderBy('company_name')->pluck('company_name', 'id'))
                     ->searchable()
                     ->placeholder('Create a new client')
                     ->helperText('Selected for you when the phone, WhatsApp or email matches a client.')
@@ -200,6 +197,14 @@ class LeadActions
                     ->visible(fn () => auth()->user()->canSeeMoney()),
             ])
             ->action(function (Lead $record, array $data, Action $action): void {
+                // Converting anyway would add the same client a second time.
+                if (blank($data['client_id'] ?? null) && LeadConverter::matchingClient($record) && ! static::ownMatchingClient($record)) {
+                    Notification::make()->title('We already have this client')
+                        ->body('The client is not assigned to you. Ask an admin to assign the client to you or to convert this lead.')
+                        ->warning()->persistent()->send();
+                    $action->halt();
+                }
+
                 $project = LeadConverter::convert($record, $data);
 
                 Notification::make()->title("Project {$project->code} created")->success()->send();
@@ -232,24 +237,9 @@ class LeadActions
             ]));
     }
 
-    /** Gives the selected leads to one person. */
-    public static function assign(): BulkAction
+    private static function ownMatchingClient(Lead $lead): ?Client
     {
-        return BulkAction::make('assign')
-            ->authorize(fn () => auth()->user()->isAdmin())
-            ->label('Assign to')
-            ->icon(Heroicon::OutlinedUserPlus)
-            ->modalSubmitActionLabel('Assign')
-            ->schema([
-                Select::make('assigned_to')->label('Person')->required()->searchable()
-                    ->options(fn () => User::where('is_active', true)->orderBy('name')->pluck('name', 'id')),
-            ])
-            ->action(function (Collection $records, array $data): void {
-                $records->each(fn (Lead $lead) => $lead->update(['assigned_to' => $data['assigned_to']]));
-
-                Notification::make()->title($records->count().' lead(s) assigned')->success()->send();
-            })
-            ->deselectRecordsAfterCompletion();
+        return LeadConverter::matchingClient($lead, Client::visibleTo(auth()->user()));
     }
 
     /** @return array<int, Component> */

@@ -16,8 +16,7 @@ class DocumentPolicy
 
     public function view(User $user, Document $document): bool
     {
-        // Until a lead is converted, its files are only for the person it is assigned to.
-        if ($document->lead_id && ! $document->client_id && ! $document->lead?->isVisibleTo($user)) {
+        if (! $document->belongsToWorkOf($user)) {
             return false;
         }
 

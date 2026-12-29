@@ -44,7 +44,7 @@ class ActivitiesRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('description')
-            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with('lead'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user())->with(['lead', 'client']))
             ->defaultSort('happened_at', 'desc')
             ->columns([
                 TextColumn::make('happened_at')->label('Date')->dateTime('d M Y, h:i A')->sortable()

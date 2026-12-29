@@ -47,7 +47,8 @@ class DocumentResource extends Resource
                     ->live(),
                 Select::make('client_id')
                     ->label('Client')
-                    ->relationship('client', 'company_name')
+                    ->relationship('client', 'company_name', fn (Builder $query, ?Document $record) => $query
+                        ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('clients.id', $record?->client_id)))
                     ->searchable()
                     ->preload()
                     ->helperText('Filled from the project automatically.')
@@ -63,7 +64,7 @@ class DocumentResource extends Resource
             ->filters([
                 SelectFilter::make('category')->options(DocumentCategory::class),
                 SelectFilter::make('project_id')->label('Project')->relationship('project', 'name')->searchable()->preload(),
-                SelectFilter::make('client_id')->label('Client')->relationship('client', 'company_name')->searchable()->preload(),
+                SelectFilter::make('client_id')->label('Client')->relationship('client', 'company_name', fn (Builder $query) => $query->visibleTo(auth()->user()))->searchable()->preload(),
             ]);
     }
 

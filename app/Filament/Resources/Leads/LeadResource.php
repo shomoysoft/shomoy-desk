@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Leads;
 use App\Enums\ActivityType;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
+use App\Filament\Actions\AssignAction;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\Pages\EditLead;
@@ -229,7 +230,7 @@ class LeadResource extends Resource
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
             ])
             ->toolbarActions([
-                LeadActions::assign(),
+                AssignAction::make(),
             ]);
     }
 

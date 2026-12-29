@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Clients;
 
 use App\Enums\ProjectStatus;
+use App\Filament\Actions\AssignAction;
+use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Clients\Pages\CreateClient;
 use App\Filament\Resources\Clients\Pages\EditClient;
 use App\Filament\Resources\Clients\Pages\ListClients;
@@ -25,6 +27,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -41,6 +44,11 @@ class ClientResource extends Resource
     protected static ?int $navigationSort = 1;
 
     protected static ?string $recordTitleAttribute = 'company_name';
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->visibleTo(auth()->user());
+    }
 
     public static function getGloballySearchableAttributes(): array
     {
@@ -70,7 +78,10 @@ class ClientResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Client details')->columns(2)->schema(static::formFields())->columnSpanFull(),
+            Section::make('Client details')->columns(2)->schema([
+                ...static::formFields(),
+                LeadFields::assignee()->helperText('Employees see only the clients assigned to them.'),
+            ])->columnSpanFull(),
         ]);
     }
 
@@ -107,6 +118,7 @@ class ClientResource extends Resource
                         TextEntry::make('outstanding')->visible(fn () => auth()->user()->canSeeMoney())->label('Outstanding')->weight('bold')
                             ->state(fn (Client $record) => taka(static::outstanding($record)))
                             ->color(fn (Client $record) => static::outstanding($record) > 0 ? 'danger' : 'success'),
+                        TextEntry::make('assignee.name')->label('Assigned person')->placeholder('Nobody'),
                         TextEntry::make('created_at')->label('Client since')->date('d M Y'),
                     ]),
             ]);
@@ -124,6 +136,7 @@ class ClientResource extends Resource
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query
+                ->with('assignee')
                 ->withCount('projects')
                 ->withSum(['projects as total_value' => fn (Builder $q) => $q->where('status', '!=', 'cancelled')], 'total_value')
                 ->withSum('projects as total_received', 'amount_received'))
@@ -148,10 +161,19 @@ class ClientResource extends Resource
                     ->state(fn (Client $record) => max(0, (float) $record->total_value - (float) $record->total_received))
                     ->numeric(0)->prefix('৳')
                     ->color(fn ($state) => $state > 0 ? 'danger' : 'gray'),
+                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->toggleable()
+                    ->visible(fn () => auth()->user()->isAdmin()),
+            ])
+            ->filters([
+                SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
+                    ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
+            ])
+            ->toolbarActions([
+                AssignAction::make(),
             ]);
     }
 

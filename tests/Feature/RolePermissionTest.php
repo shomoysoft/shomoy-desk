@@ -7,6 +7,7 @@ use App\Enums\PermissionSection;
 use App\Enums\UserRole;
 use App\Filament\Pages\CallGuide;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Documents\DocumentResource;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Leads\Pages\EditLead;
@@ -15,6 +16,7 @@ use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
 use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
 use App\Filament\Resources\Payments\PaymentResource;
+use App\Filament\Resources\Projects\Pages\CreateProject;
 use App\Filament\Resources\Projects\Pages\EditProject;
 use App\Filament\Resources\Projects\Pages\ViewProject;
 use App\Filament\Resources\Projects\ProjectResource;
@@ -168,6 +170,7 @@ class RolePermissionTest extends TestCase
         $lead = Lead::first();
         $lead->update(['assigned_to' => auth()->id()]);
         $client = Client::first();
+        $client->update(['assigned_to' => auth()->id()]);
 
         $this->get('/')->assertOk()->assertSee('Leads')->assertDontSee('৳');
         $this->get(CallGuide::getUrl())->assertOk();
@@ -327,6 +330,79 @@ class RolePermissionTest extends TestCase
 
         $this->get($otherFile->viewUrl())->assertForbidden();
         $this->get(DocumentResource::getUrl('index'))->assertOk()->assertDontSee('others-memo.jpg');
+    }
+
+    public function test_employees_reach_only_the_clients_assigned_to_them(): void
+    {
+        $actions = ['view', 'create', 'edit', 'delete'];
+        $other = Client::factory()->create(['company_name' => 'Others Ltd', 'phone' => '01555000111']);
+        $project = Project::factory()->create(['client_id' => $other->id]);
+        $file = fn (Client $client, string $name) => Document::create([
+            'client_id' => $client->id, 'category' => DocumentCategory::Agreement, 'title' => $name, 'file_path' => "x/{$name}", 'file_name' => $name,
+        ]);
+        $user = $this->signInWith(['clients' => $actions, 'documents' => $actions, 'projects' => $actions]);
+        $own = Client::factory()->create(['company_name' => 'Own Ltd']);
+        [$ownFile, $otherFile] = [$file($own, 'own.txt'), $file($other, 'other.txt')];
+        Storage::disk(Document::DISK)->put('x/own.txt', 'x');
+
+        $this->assertSame($user->id, $own->assigned_to);
+        Livewire::test(ListClients::class)
+            ->assertCanSeeTableRecords([$own])->assertCanNotSeeTableRecords([$other])
+            ->assertActionHidden(TestAction::make('assign')->table()->bulk());
+        $this->assertSame(['Own Ltd'], ClientResource::getGlobalSearchResults('Ltd')->pluck('title')->all());
+        $this->get(ClientResource::getUrl('view', ['record' => $own]))->assertOk();
+        $this->get(ClientResource::getUrl('view', ['record' => $other]))->assertNotFound();
+        $this->get(ClientResource::getUrl('edit', ['record' => $other]))->assertNotFound();
+        $this->assertFalse($user->can('update', $other));
+        $this->assertFalse($user->can('delete', $other));
+
+        $this->get($ownFile->viewUrl())->assertOk();
+        $this->get($otherFile->viewUrl())->assertForbidden();
+        $this->get(DocumentResource::getUrl('index'))->assertOk()->assertSee('own.txt')->assertDontSee('other.txt');
+
+        // The project itself is open to this role, but not the client's contact details.
+        $this->get(ProjectResource::getUrl('view', ['record' => $project]))->assertOk()
+            ->assertDontSee('01555000111')->assertDontSee(ClientResource::getUrl('view', ['record' => $other]));
+        Livewire::test(EditProject::class, ['record' => $project->getRouteKey()])
+            ->fillForm(['name' => 'Renamed'])->call('save')->assertHasNoFormErrors();
+        $this->assertSame($other->id, $project->refresh()->client_id);
+        Livewire::test(CreateProject::class)
+            ->fillForm(['client_id' => $other->id, 'name' => 'Sneaky'])->call('create')->assertHasFormErrors(['client_id']);
+    }
+
+    public function test_an_admin_hands_out_clients(): void
+    {
+        $employee = User::factory()->withPermissions(['clients' => ['view']])->create();
+        $this->actingAs(User::factory()->admin()->create());
+        $clients = Client::all();
+
+        Livewire::test(ListClients::class)
+            ->set('activeTab', 'unassigned')
+            ->selectTableRecords($clients->modelKeys())
+            ->callAction(TestAction::make('assign')->table()->bulk(), data: ['assigned_to' => $employee->id])
+            ->assertHasNoFormErrors()
+            ->assertCanNotSeeTableRecords($clients);
+
+        $this->assertSame($clients->count(), Client::visibleTo($employee)->count());
+    }
+
+    public function test_converting_a_lead_respects_who_has_the_client(): void
+    {
+        $existing = Client::factory()->create(['phone' => '01555000111', 'assigned_to' => User::factory()->create()->id]);
+        $user = $this->signInWith(['leads' => ['edit'], 'clients' => ['create'], 'projects' => ['create']]);
+        $duplicate = Lead::factory()->create(['phone' => '01555000111']);
+        $new = Lead::factory()->create(['phone' => '01555000222']);
+        $clients = Client::count();
+        $convert = fn (Lead $lead, array $data = []) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('convert', data: ['project_name' => 'POS', ...$data]);
+
+        $convert($duplicate)->assertNotified('We already have this client');
+        $convert($duplicate, ['client_id' => $existing->id])->assertHasFormErrors(['client_id']);
+        $this->assertFalse($duplicate->refresh()->isConverted());
+        $this->assertSame($clients, Client::count());
+
+        $convert($new)->assertHasNoFormErrors();
+        $this->assertSame($user->id, $new->refresh()->client->assigned_to);
     }
 
     public function test_an_employee_keeps_the_leads_they_add_and_cannot_reassign_them(): void
