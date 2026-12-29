@@ -21,7 +21,7 @@ use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Component as SchemaComponent;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Icons\Heroicon;
@@ -31,6 +31,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
+use Livewire\Component;
 use UnitEnum;
 
 /** Follow-up tasks of all leads and clients. They are added on the profile of the lead or client. */
@@ -128,8 +129,8 @@ class TaskResource extends Resource
                         $business = $record->businessFor(auth()->user());
 
                         return $business ? [Grid::make(2)->schema(BusinessFields::task($business, $record))] : [];
-                    }),
-                    DeleteAction::make(),
+                    })->after(fn (Component $livewire) => $livewire->dispatch('profile-updated')),
+                    DeleteAction::make()->after(fn (Component $livewire) => $livewire->dispatch('profile-updated')),
                 ]),
             ]);
     }
@@ -150,7 +151,7 @@ class TaskResource extends Resource
         ];
     }
 
-    /** @return array<int, Component> */
+    /** @return array<int, SchemaComponent> */
     private static function details(): array
     {
         $text = fn (string $field) => TextEntry::make($field)->columnSpanFull()

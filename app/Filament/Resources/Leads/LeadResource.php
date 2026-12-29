@@ -17,6 +17,8 @@ use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Shared\BusinessProfile;
+use App\Filament\Resources\Shared\ContactsRelationManager;
+use App\Filament\Resources\Shared\TasksRelationManager;
 use App\Models\Lead;
 use App\Models\Proposal;
 use BackedEnum;
@@ -30,11 +32,13 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 class LeadResource extends Resource
@@ -61,7 +65,7 @@ class LeadResource extends Resource
 
     public static function getGlobalSearchResultDetails(Model $record): array
     {
-        return ['Phone' => $record->phone, 'Status' => $record->stage->getLabel()];
+        return array_filter(['Phone' => $record->phone, 'Status' => $record->stage->getLabel()]);
     }
 
     public static function getEloquentQuery(): Builder
@@ -91,13 +95,10 @@ class LeadResource extends Resource
             ->components([
                 Group::make([
                     Section::make('Business')->columns(2)->schema(LeadFields::business()),
-                    Section::make('Primary contact')->description('Add other people under Contacts on the lead.')->columns(2)->schema(LeadFields::primaryContact()),
+                    Section::make('Primary contact')->description('One way to reach them is enough. Add other people under Contacts on the lead.')->columns(2)->schema(LeadFields::primaryContact()),
                     Section::make('Requirements')->columns(2)->collapsible()->schema(LeadFields::requirements()),
                 ])->columnSpan(2),
-                Section::make('Follow-up')->schema([
-                    LeadFields::followUp(),
-                    LeadFields::assignee(),
-                ]),
+                Section::make('Responsible')->schema([LeadFields::assignee()])->visible(fn () => auth()->user()->isAdmin()),
             ]);
     }
 
@@ -112,7 +113,8 @@ class LeadResource extends Resource
                     ->persistTabInQueryString()
                     ->tabs([
                         Tab::make('Overview')->icon(Heroicon::OutlinedBuildingOffice2)->columns(['lg' => 3])->schema(static::overview()),
-                        ...BusinessProfile::tabs(ViewLead::class, [static::requirements()]),
+                        BusinessProfile::interactionsTab('Conversation', ViewLead::class),
+                        BusinessProfile::requirementsTab(ViewLead::class, [static::requirements()]),
                         Tab::make('Documents')->icon(Heroicon::OutlinedPaperClip)
                             ->badge(fn (Lead $record) => $record->documents()->count() ?: null)
                             ->schema([
@@ -142,22 +144,34 @@ class LeadResource extends Resource
                         TextEntry::make('address')->label('Business location')->placeholder('—')->columnSpanFull(),
                         BusinessProfile::longText('notes', 'General notes'),
                     ]),
-                BusinessProfile::primaryContact(),
                 BusinessProfile::recentInteractions(),
             ])->columnSpan(['lg' => 2]),
             Section::make('Status')
                 ->schema([
                     TextEntry::make('stage')->label('Lead status')->badge(),
                     TextEntry::make('lost_reason')->visible(fn (Lead $record) => filled($record->lost_reason)),
-                    ...BusinessProfile::relationship(),
-                    TextEntry::make('next_action')
-                        ->state(fn (Lead $record) => $record->communications()->latest('happened_at')->latest('id')->value('next_action'))
-                        ->visible(fn (?string $state) => filled($state)),
+                    TextEntry::make('nextTask.title')->label('Next task')->weight('bold')->placeholder('Nothing planned')
+                        ->color(fn (Lead $record) => $record->isFollowUpOverdue() ? 'danger' : null)
+                        ->helperText(fn (Lead $record) => $record->nextTask ? implode(' · ', array_filter([
+                            ($record->isFollowUpOverdue() ? 'Overdue since ' : 'Due ').$record->nextTask->due_at->format('d M Y'),
+                            $record->nextTask->assignee?->name,
+                        ])) : null),
+                    BusinessProfile::lastCommunication(),
+                    TextEntry::make('assignee.name')->label('Assigned person')->placeholder('Nobody'),
+                    TextEntry::make('participants.name')->label('Shared with')->badge()->color('gray')
+                        ->visible(fn (Lead $record) => $record->participants->isNotEmpty()),
+                    TextEntry::make('messenger_url')->label('Messenger')->color('primary')->limit(40)
+                        ->visible(fn (?string $state) => filled($state))
+                        ->url(fn (?string $state) => $state, shouldOpenInNewTab: true),
                     TextEntry::make('source')->label('Lead source'),
                     TextEntry::make('project.code')->label('Project')->color('primary')
                         ->url(fn (Lead $record) => $record->project && auth()->user()->can('view', $record->project) ? ProjectResource::getUrl('view', ['record' => $record->project_id]) : null)
                         ->visible(fn (Lead $record) => $record->isConverted()),
                 ]),
+            Group::make([
+                BusinessProfile::panel(TasksRelationManager::class, ViewLead::class),
+                BusinessProfile::panel(ContactsRelationManager::class, ViewLead::class),
+            ])->columnSpanFull(),
         ];
     }
 
@@ -180,26 +194,35 @@ class LeadResource extends Resource
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query
-                ->with('assignee')
+                ->with(['assignee', 'participants'])
+                ->withNextTask()
                 ->withMax(['activities as last_contact_at' => fn (Builder $q) => $q->whereIn('type', ActivityType::contacts())], 'happened_at'))
-            ->defaultSort(fn (Builder $query) => $query->orderByRaw('next_follow_up_date IS NULL')->orderBy('next_follow_up_date')->orderByDesc('id'))
+            ->defaultSort(fn (Builder $query) => $query->orderByRaw('next_task_at IS NULL')->orderBy('next_task_at')->orderByDesc('id'))
             ->columns([
                 TextColumn::make('name')->label('Lead')->searchable(['name', 'business_name'])->sortable()->weight('bold')
                     ->description(fn (Lead $record) => $record->business_name),
-                TextColumn::make('phone')->searchable(['phone', 'whatsapp']),
-                TextColumn::make('interest')->label('Service')->placeholder('—')->toggleable(),
+                TextColumn::make('phone')->searchable(['phone', 'whatsapp'])->placeholder('—'),
+                TextColumn::make('interest')->label('Service')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('stage')->label('Status')->badge(),
-                TextColumn::make('next_follow_up_date')->label('Follow-up')->date('d M Y')->placeholder('—')->sortable()
+                TextColumn::make('next_task_at')->label('Next task')->date('d M Y')->placeholder('—')->sortable()
                     ->color(fn (Lead $record) => $record->isFollowUpOverdue() ? 'danger' : null)
-                    ->description(fn (Lead $record) => $record->isFollowUpOverdue() ? 'Overdue' : null),
-                TextColumn::make('last_contact_at')->label('Last contact')->placeholder('Never')->toggleable()
+                    ->description(fn (Lead $record) => $record->nextTask
+                        ? ($record->isFollowUpOverdue() ? 'Overdue: ' : '').Str::limit($record->nextTask->title, 28)
+                        : null),
+                TextColumn::make('last_contact_at')->label('Last contact')->placeholder('Never')->sortable()->toggleable()
                     ->formatStateUsing(fn (string $state) => Carbon::parse($state)->diffForHumans()),
                 TextColumn::make('source')->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->toggleable()
-                    ->visible(fn () => auth()->user()->isAdmin()),
+                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->toggleable(),
                 TextColumn::make('created_at')->label('Added')->date('d M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                Filter::make('mine')->label('Assigned to me')->toggle()
+                    ->query(fn (Builder $query) => $query->where('assigned_to', auth()->id())),
+                Filter::make('overdue')->label('Overdue task')->toggle()
+                    ->query(fn (Builder $query) => $query->open()->whereHas('tasks', fn (Builder $q) => $q->overdue())),
+                Filter::make('recent')->label('Updated in the last 7 days')->toggle()
+                    ->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('updated_at', '>=', now()->subWeek())
+                        ->orWhereHas('activities', fn (Builder $activity) => $activity->where('created_at', '>=', now()->subWeek())))),
                 SelectFilter::make('stage')->label('Status')->options(LeadStage::class)->multiple(),
                 SelectFilter::make('source')->options(LeadSource::class),
                 SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
@@ -208,6 +231,7 @@ class LeadResource extends Resource
             ->recordActions([
                 InteractionActions::add()->iconButton()->tooltip('Add interaction'),
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
+                LeadActions::messengerChat()->iconButton()->tooltip('Open Messenger chat'),
             ])
             ->toolbarActions([
                 AssignAction::make(),

@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
-use Illuminate\Support\Facades\DB;
 
 #[Fillable([
     'company_name', 'business_type', 'status', 'contact_person', 'designation', 'phone', 'email', 'address', 'website', 'notes',
@@ -83,31 +82,13 @@ class Client extends Model
     }
 
     /**
-     * Record a conversation. A follow-up date becomes a task for the person who wrote it down.
-     *
      * @param  array<string, mixed>  $attributes
      * @param  array<int, int|string>  $contactIds
      * @param  array<string, string>  $files  Path on the private disk => original file name
      */
     public function logInteraction(array $attributes, array $contactIds = [], array $files = []): Activity
     {
-        return DB::transaction(function () use ($attributes, $contactIds, $files) {
-            $interaction = $this->recordInteraction($attributes, $contactIds, $files);
-
-            if ($interaction->follow_up_date) {
-                $people = $interaction->contacts()->get();
-
-                $this->tasks()->create([
-                    'title' => mb_substr($interaction->next_action ?: 'Follow up: '.$interaction->title(), 0, 255),
-                    'due_at' => $interaction->follow_up_date->copy()->setTime(23, 59),
-                    'assigned_to' => $interaction->user_id,
-                    'contact_id' => $people->count() === 1 ? $people->first()->id : null,
-                    'activity_id' => $interaction->id,
-                ]);
-            }
-
-            return $interaction;
-        });
+        return $this->recordInteraction($attributes, $contactIds, $files);
     }
 
     /**

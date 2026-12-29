@@ -33,7 +33,7 @@ class BusinessFields
         $isPrimary = $contact && $contact->is($business->primaryContact);
 
         return [
-            ...static::newContact(),
+            ...static::newContact($business),
             Select::make('role')->label('Contact role')->options(ContactRole::class)->native(false),
             Select::make('preferred_channel')->label('Prefers')->options(ActivityType::channels())->placeholder('No preference')->native(false),
             Textarea::make('notes')->rows(2)->maxLength(10000)->columnSpanFull(),
@@ -46,15 +46,20 @@ class BusinessFields
     }
 
     /** Just enough to add someone while recording a conversation. @return array<int, Component> */
-    public static function newContact(): array
+    public static function newContact(Lead|Client|null $business = null): array
     {
+        $isLead = $business instanceof Lead;
+
         return [
             TextInput::make('name')->label('Full name')->required()->maxLength(255),
             TextInput::make('designation')->placeholder('e.g. Operations Manager')->maxLength(255),
             TextInput::make('phone')->label('Phone number')->tel()->maxLength(30)
-                // Every lead has a phone number, copied from its primary contact.
-                ->required(fn (Get $get) => (bool) $get('is_primary'))
-                ->validationMessages(['required' => 'The primary contact needs a phone number.']),
+                // There must be one way to reach the business. A lead may have only WhatsApp, email or Messenger.
+                ->required(fn (Get $get) => $get('is_primary')
+                    && ! ($isLead && ($business->messenger_url || filled($get('whatsapp')) || filled($get('email')))))
+                ->validationMessages(['required' => $isLead
+                    ? 'The primary contact needs a phone number, WhatsApp number or email.'
+                    : 'The primary contact needs a phone number.']),
             TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
             TextInput::make('email')->email()->maxLength(255),
         ];
@@ -74,22 +79,32 @@ class BusinessFields
                 ->createOptionUsing(fn (array $data) => $business->contacts()->create($data)->getKey())
                 ->helperText('Everyone who took part. Press + to add someone new.')
                 ->columnSpanFull(),
+            // With a lead the form stays short, and these are under More details.
+            ...($business instanceof Lead ? [] : static::subjectAndDirection()),
+            Textarea::make('description')->label($business instanceof Lead ? 'Short summary' : 'Discussion details')->rows(4)->required()->maxLength(10000)->columnSpanFull(),
+            TextInput::make('next_action')->label('Next action')->placeholder('e.g. Send demo video')->maxLength(500)->columnSpanFull(),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    private static function subjectAndDirection(): array
+    {
+        return [
             TextInput::make('subject')->placeholder('e.g. Inventory calculation')->maxLength(255),
             Select::make('direction')->options(InteractionDirection::class)->native(false)
                 ->visible(fn (Get $get) => (bool) static::type($get('type'))?->hasDirection()),
-            Textarea::make('description')->label('Discussion details')->rows(4)->required()->maxLength(10000)->columnSpanFull(),
-            TextInput::make('next_action')->label('Next action')->placeholder('e.g. Send demo video')->maxLength(500)->columnSpanFull(),
         ];
     }
 
     /** The parts of an interaction that are not always needed. */
     public static function interactionDetails(Lead|Client $business, ?Activity $interaction = null): Section
     {
-        return Section::make('Questions, decisions and attachments')
+        return Section::make($business instanceof Lead ? 'More details' : 'Questions, decisions and attachments')
             ->collapsible()
             ->collapsed(! $interaction?->client_notes && ! $interaction?->our_questions && ! $interaction?->decisions)
             ->columnSpanFull()
             ->schema([
+                ...($business instanceof Lead ? static::subjectAndDirection() : []),
                 Textarea::make('client_notes')->label('Questions and concerns of the client')->rows(2)->maxLength(10000),
                 Textarea::make('our_questions')->label('Questions we asked')->rows(2)->maxLength(10000),
                 Textarea::make('decisions')->label('Decisions and agreements')->rows(2)->maxLength(10000),

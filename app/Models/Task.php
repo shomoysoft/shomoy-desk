@@ -25,6 +25,9 @@ class Task extends Model
     /** @use HasFactory<TaskFactory> */
     use HasFactory;
 
+    /** Title of a follow-up planned without saying what to do. */
+    public const FOLLOW_UP = 'Follow up';
+
     protected $attributes = [
         'priority' => 'medium',
         'status' => 'pending',

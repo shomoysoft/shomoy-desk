@@ -20,14 +20,17 @@ class ViewLead extends ViewRecord
         return $this->getRecord()->label();
     }
 
-    /** Status and follow-up stay visible on every tab. */
+    /** Status and next task stay visible on every tab. */
     public function getSubheading(): string
     {
         $lead = $this->getRecord();
 
-        return $lead->stage->getLabel().($lead->next_follow_up_date
-            ? ' · '.($lead->isFollowUpOverdue() ? 'Overdue since ' : 'Follow-up ').$lead->next_follow_up_date->format('d M Y')
-            : '');
+        return $lead->stage->getLabel().match (true) {
+            $lead->isFollowUpOverdue() => ' · Overdue since '.$lead->nextTask->due_at->format('d M Y'),
+            (bool) $lead->nextTask => ' · Next task '.$lead->nextTask->due_at->format('d M Y'),
+            $lead->stage->isOpen() => ' · No next task',
+            default => '',
+        };
     }
 
     protected function getHeaderActions(): array
@@ -37,7 +40,10 @@ class ViewLead extends ViewRecord
             LeadActions::convert(),
             LeadActions::changeStatus()->after(fn () => $this->dispatch('profile-updated')),
             ActionGroup::make([
+                LeadActions::handOver()->after(fn () => $this->dispatch('profile-updated')),
+                LeadActions::share()->after(fn () => $this->dispatch('profile-updated')),
                 LeadActions::whatsappSummary(),
+                LeadActions::messengerChat(),
                 LeadActions::uploadFiles()->after(fn () => $this->dispatch('profile-updated')),
                 EditAction::make(),
             ])->button()->label('More')->color('gray'),

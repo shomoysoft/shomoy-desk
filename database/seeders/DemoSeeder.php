@@ -89,13 +89,13 @@ class DemoSeeder extends Seeder
             'due_date' => now()->addWeeks(4),
         ]);
 
-        Lead::create([
+        $hasan = Lead::create([
             'name' => 'Mr. Hasan',
             'phone' => '01800000000',
             'source' => LeadSource::Facebook,
             'interest' => 'Inventory software',
-            'next_follow_up_date' => today(),
         ]);
+        $hasan->planFollowUp(today());
 
         $sultana = Lead::create([
             'name' => 'Ms. Sultana',

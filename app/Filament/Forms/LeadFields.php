@@ -20,9 +20,10 @@ class LeadFields
             static::name()->autofocus(),
             static::businessName(),
             static::phone(),
+            static::messenger(),
             static::source()->default(LeadSource::Facebook),
             static::interest(),
-            static::followUp()->default(today()),
+            static::followUp('follow_up_date')->label('First follow-up')->default(today())->helperText('Adds a follow-up task on this date.'),
             static::assignee(),
         ];
     }
@@ -49,6 +50,7 @@ class LeadFields
             static::phone(),
             TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
             TextInput::make('email')->email()->maxLength(255),
+            static::messenger()->columnSpanFull(),
         ];
     }
 
@@ -68,7 +70,7 @@ class LeadFields
         ];
     }
 
-    public static function followUp(string $name = 'next_follow_up_date'): DatePicker
+    public static function followUp(string $name): DatePicker
     {
         return DatePicker::make($name)->label('Follow-up date')->native(false)->displayFormat('d M Y');
     }
@@ -80,7 +82,7 @@ class LeadFields
             ->relationship('assignee', 'name')
             ->searchable()
             ->preload()
-            ->helperText('Employees see only the leads assigned to them.')
+            ->helperText('Employees see only the leads assigned to them or shared with them.')
             ->visible(fn () => auth()->user()->isAdmin());
     }
 
@@ -100,9 +102,18 @@ class LeadFields
         return TextInput::make('business_name')->label('Business / company name')->maxLength(255);
     }
 
+    /** One way to reach the lead is enough. Many Facebook leads have only a Messenger chat. */
     private static function phone(): TextInput
     {
-        return TextInput::make('phone')->label('Phone number')->tel()->required()->maxLength(30)->placeholder('01XXXXXXXXX');
+        return TextInput::make('phone')->label('Phone number')->tel()->maxLength(30)->placeholder('01XXXXXXXXX')
+            ->requiredWithoutAll(['whatsapp', 'email', 'messenger_url'])
+            ->validationMessages(['required_without_all' => 'Add a phone number or another way to reach them, such as a Messenger link.']);
+    }
+
+    private static function messenger(): TextInput
+    {
+        return TextInput::make('messenger_url')->label('Messenger link')->url()->rule('url:http,https')
+            ->placeholder('https://m.me/…')->maxLength(255);
     }
 
     private static function source(): Select

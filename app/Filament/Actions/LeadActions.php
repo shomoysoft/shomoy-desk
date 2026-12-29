@@ -4,12 +4,15 @@ namespace App\Filament\Actions;
 
 use App\Enums\DocumentCategory;
 use App\Enums\LeadStage;
+use App\Enums\PermissionSection;
 use App\Filament\Forms\FilesUpload;
 use App\Filament\Forms\LeadFields;
+use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\Client;
 use App\Models\Lead;
 use App\Models\Project;
+use App\Models\User;
 use App\Services\LeadConverter;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -23,6 +26,9 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /** Actions on a lead, shared by the lead page, the leads list and the dashboard. */
 class LeadActions
@@ -52,6 +58,7 @@ class LeadActions
             ->label('WhatsApp summary')
             ->icon(Heroicon::OutlinedChatBubbleLeftRight)
             ->color('gray')
+            ->visible(fn (Lead $record) => (bool) $record->whatsappUrl())
             ->url(fn (Lead $record) => $record->whatsappUrl($record->whatsappSummary()), shouldOpenInNewTab: true);
     }
 
@@ -61,7 +68,82 @@ class LeadActions
             ->label('Open WhatsApp chat')
             ->icon(Heroicon::OutlinedChatBubbleLeftRight)
             ->color('gray')
+            ->visible(fn (Lead $record) => (bool) $record->whatsappUrl())
             ->url(fn (Lead $record) => $record->whatsappUrl(), shouldOpenInNewTab: true);
+    }
+
+    public static function messengerChat(): Action
+    {
+        return Action::make('messengerChat')
+            ->label('Open Messenger chat')
+            ->icon(Heroicon::OutlinedChatBubbleOvalLeft)
+            ->color('gray')
+            ->visible(fn (Lead $record) => (bool) $record->messenger_url)
+            ->url(fn (Lead $record) => $record->messenger_url, shouldOpenInNewTab: true);
+    }
+
+    /** Gives the lead to a colleague and tells them where things stand. */
+    public static function handOver(): Action
+    {
+        return Action::make('handOver')
+            ->authorize('handOver')
+            ->label('Hand over')
+            ->icon(Heroicon::OutlinedArrowsRightLeft)
+            ->modalDescription(fn (Lead $record) => $record->isConverted() ? 'The client and project stay with the person they are assigned to.' : null)
+            ->modalSubmitActionLabel('Hand over')
+            ->schema(fn (Lead $record) => [
+                Select::make('assigned_to')->label('New person')->required()->searchable()
+                    ->options(fn () => static::colleagues()->except($record->assigned_to)),
+                Textarea::make('note')->label('Handover note')->placeholder('Where things stand, what was promised and what comes next')
+                    ->required()->rows(4)->maxLength(10000)
+                    ->helperText('Saved in the conversation history.'),
+                Toggle::make('move_tasks')->label("Also hand over the open tasks of {$record->assignee?->name}")->default(true)
+                    ->visible($record->assignee && $record->tasks()->open()->where('assigned_to', $record->assigned_to)->exists()),
+                Toggle::make('keep_access')->label("{$record->assignee?->name} can still open this lead")
+                    ->visible($record->assignee && ! $record->assignee->isAdmin()),
+            ])
+            ->action(function (Lead $record, array $data, Action $action): void {
+                $to = User::findOrFail($data['assigned_to']);
+                $record->handOver($to, $data['note'], $data['move_tasks'] ?? false, $data['keep_access'] ?? false);
+
+                Notification::make()->title("Lead handed over to {$to->name}")->success()->send();
+
+                if (! $record->isVisibleTo(auth()->user())) {
+                    $action->redirect(LeadResource::getUrl('index'));
+                }
+            });
+    }
+
+    /** Lets colleagues open and work on a lead that stays with its assigned person. */
+    public static function share(): Action
+    {
+        return Action::make('share')
+            ->authorize('handOver')
+            ->label('Share with colleagues')
+            ->icon(Heroicon::OutlinedUserGroup)
+            ->modalSubmitActionLabel('Save')
+            ->fillForm(fn (Lead $record) => [
+                'participant_ids' => $record->participants()->pluck('users.id')->intersect(static::colleagues()->keys())->values()->all(),
+            ])
+            ->schema(fn (Lead $record) => [
+                Select::make('participant_ids')->label('Colleagues')->multiple()->searchable()
+                    ->options(fn () => static::colleagues()->except($record->assigned_to))
+                    ->helperText('They can open this lead with the permissions of their own role. Admins can open every lead.'),
+            ])
+            ->action(function (Lead $record, array $data): void {
+                $record->participants()->sync($data['participant_ids'] ?? []);
+                $record->unsetRelation('participants');
+
+                Notification::make()->title('Saved')->success()->send();
+            });
+    }
+
+    /** Active people whose role can open leads. @return Collection<int, string> */
+    private static function colleagues(): Collection
+    {
+        return User::where('is_active', true)->with('accessRole')->orderBy('name')->get()
+            ->filter(fn (User $user) => $user->hasPermission(PermissionSection::Leads))
+            ->pluck('name', 'id');
     }
 
     /** Upload many photos or files at once. */
@@ -163,19 +245,26 @@ class LeadActions
             ->fillForm(fn (Lead $record) => [
                 'stage' => $record->stage,
                 'lost_reason' => $record->lost_reason,
-                'follow_up_date' => $record->next_follow_up_date,
+                'follow_up_date' => $record->nextTask?->due_at->toDateString(),
             ])
-            ->schema(fn () => [
-                ...static::statusFields(),
+            ->schema(fn (Lead $record) => [
+                ...static::statusFields($record),
                 LeadFields::followUp('follow_up_date')
+                    ->helperText($record->nextTask ? "Moves the task “{$record->nextTask->title}”." : 'Adds a follow-up task on this date.')
                     ->required(fn (Get $get) => static::stage($get('stage')) === LeadStage::FollowUpLater)
                     ->visible(fn (Get $get) => (bool) static::stage($get('stage'))?->isOpen()),
             ])
-            ->action(fn (Lead $record, array $data) => $record->update([
-                'stage' => $data['stage'],
-                'lost_reason' => $data['lost_reason'] ?? null,
-                'next_follow_up_date' => $data['follow_up_date'] ?? null,
-            ]));
+            ->action(fn (Lead $record, array $data) => DB::transaction(function () use ($record, $data) {
+                $record->update(['stage' => $data['stage'], 'lost_reason' => $data['lost_reason'] ?? null]);
+
+                if (filled($data['follow_up_date'] ?? null)) {
+                    $record->rescheduleNextTask(Carbon::parse($data['follow_up_date']));
+                }
+
+                if ($data['cancel_tasks'] ?? false) {
+                    $record->cancelOpenTasks();
+                }
+            }));
     }
 
     /** Converting creates a client and a project, so it needs permission for both. */
@@ -192,12 +281,14 @@ class LeadActions
     }
 
     /** @return array<int, Component> */
-    public static function statusFields(): array
+    public static function statusFields(Lead $lead): array
     {
         return [
             Select::make('stage')->label('Lead status')->options(LeadStage::class)->required()->native(false)->live(),
             TextInput::make('lost_reason')->label('Why was it lost?')->placeholder('e.g. Budget too low')->maxLength(255)
                 ->visible(fn (Get $get) => static::stage($get('stage')) === LeadStage::Lost),
+            Toggle::make('cancel_tasks')->label('Cancel the open tasks')->default(true)
+                ->visible(fn (Get $get) => static::stage($get('stage')) === LeadStage::Lost && $lead->tasks()->open()->exists()),
         ];
     }
 

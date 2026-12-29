@@ -56,10 +56,13 @@ class LeadConverter
                     'website' => $current->website,
                     'contact_person' => $current->name,
                     'designation' => $current->primaryContact?->designation,
-                    'phone' => $current->phone,
+                    'phone' => $current->phone ?: null,
                     'email' => $current->email,
                     'address' => $current->address,
-                    'notes' => $current->whatsapp ? "WhatsApp: {$current->whatsapp}" : null,
+                    'notes' => implode("\n", array_filter([
+                        $current->whatsapp ? "WhatsApp: {$current->whatsapp}" : null,
+                        $current->messenger_url ? "Messenger: {$current->messenger_url}" : null,
+                    ])) ?: null,
                     'assigned_to' => $current->assigned_to,
                 ])->forceFill(['primary_contact_id' => $current->primary_contact_id]))->save();
 

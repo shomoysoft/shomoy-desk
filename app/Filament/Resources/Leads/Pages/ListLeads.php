@@ -10,6 +10,7 @@ use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
 class ListLeads extends ListRecords
 {
@@ -22,6 +23,11 @@ class ListLeads extends ListRecords
                 ->label('Quick add')
                 ->modalHeading('New lead')
                 ->schema(LeadFields::quick())
+                ->after(function (Lead $record, array $data): void {
+                    if (filled($data['follow_up_date'] ?? null)) {
+                        $record->planFollowUp(Carbon::parse($data['follow_up_date']), assignee: $record->assignee ?? auth()->user());
+                    }
+                })
                 ->successRedirectUrl(fn (Lead $record) => LeadResource::getUrl('view', ['record' => $record])),
         ];
     }
@@ -37,9 +43,9 @@ class ListLeads extends ListRecords
                 ->modifyQueryUsing(fn (Builder $query) => $query->dueForFollowUp()),
             'upcoming' => Tab::make('Upcoming')
                 ->modifyQueryUsing(fn (Builder $query) => $query->upcomingFollowUp()),
-            'unplanned' => Tab::make('No follow-up date')
-                ->badge(LeadResource::getEloquentQuery()->open()->whereNull('next_follow_up_date')->count() ?: null)
-                ->modifyQueryUsing(fn (Builder $query) => $query->open()->whereNull('next_follow_up_date')),
+            'unplanned' => Tab::make('No next task')
+                ->badge(LeadResource::getEloquentQuery()->withoutNextTask()->count() ?: null)
+                ->modifyQueryUsing(fn (Builder $query) => $query->withoutNextTask()),
             'papers' => Tab::make('Waiting for papers')
                 ->modifyQueryUsing(fn (Builder $query) => $query->open()->whereHas('documentRequests', fn (Builder $q) => $q->pending())),
             // Employees cannot see these, so an admin has to give them to someone.

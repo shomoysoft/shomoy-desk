@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\LeadStage;
 use App\Enums\Priority;
 use App\Enums\RequirementStatus;
 use App\Models\Concerns\BelongsToBusiness;
@@ -60,14 +59,5 @@ class Requirement extends Model
     protected static function booted(): void
     {
         static::creating(fn (Requirement $requirement) => $requirement->created_by ??= auth()->id());
-
-        // The first requirement moves an early lead forward, just like writing down the first need.
-        static::created(function (Requirement $requirement) {
-            $lead = $requirement->lead;
-
-            if ($lead && $lead->stage->isBefore(LeadStage::RequirementsCollected) && ! $lead->hasRequirements() && $lead->requirements()->count() === 1) {
-                $lead->update(['stage' => LeadStage::RequirementsCollected]);
-            }
-        });
     }
 }

@@ -36,7 +36,7 @@ class TaskActions
                 Textarea::make('completion_notes')->placeholder('What was the result?')->rows(3)->maxLength(10000)
                     ->required(fn (Get $get) => (bool) $get('save_interaction')),
                 Toggle::make('save_interaction')->label('Also save as interaction')->live()
-                    ->helperText('Turn on if you talked to them. The notes are added to the Interactions tab.')
+                    ->helperText('Turn on if you talked to them. The notes are added to the interactions.')
                     ->visible(fn (Task $record) => (bool) static::editableBusiness($record)),
                 Select::make('interaction_type')->label('Communication type')
                     ->options(Arr::except(ActivityType::manual(), ActivityType::Note->value))
@@ -75,7 +75,10 @@ class TaskActions
             ])
             ->action(fn (Task $record, array $data) => $record->update($data))
             ->successNotificationTitle('Status changed')
-            ->after(fn (Action $action) => $action->success());
+            ->after(function (Action $action, Component $livewire): void {
+                $livewire->dispatch('profile-updated');
+                $action->success();
+            });
     }
 
     /** Where this user may record a conversation. What is added to a converted lead also shows on its client. */
@@ -85,7 +88,7 @@ class TaskActions
             ->first(fn (Client|Lead $business) => auth()->user()->can('update', $business));
     }
 
-    /** The planned follow-up of a lead stays as it is, and a lost lead is not reopened. */
+    /** A lost lead is not reopened. */
     private static function saveInteraction(Task $task, Client|Lead $business, ActivityType $type, string $notes): void
     {
         $contactIds = array_filter([$task->contact_id]);
@@ -99,7 +102,6 @@ class TaskActions
         $business->logContact(
             type: $type,
             summary: $notes,
-            nextFollowUp: $business->next_follow_up_date,
             stage: $business->stage === LeadStage::New ? LeadStage::Contacted : $business->stage,
             lostReason: $business->lost_reason,
             details: ['subject' => $task->title],

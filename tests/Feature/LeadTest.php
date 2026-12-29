@@ -7,6 +7,7 @@ use App\Enums\DocumentCategory;
 use App\Enums\LeadStage;
 use App\Enums\PermissionSection;
 use App\Enums\ProjectStatus;
+use App\Enums\TaskStatus;
 use App\Filament\Pages\CallGuide;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Leads\Pages\EditLead;
@@ -59,7 +60,7 @@ class LeadTest extends TestCase
 
         $this->get(LeadResource::getUrl('index'))->assertOk();
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()
-            ->assertSee(['Overview', 'Contacts', 'Interactions', 'Tasks', 'Requirements', 'Documents', 'Proposals'])
+            ->assertSee(['Overview', 'Contacts', 'Conversation', 'Tasks', 'Requirements', 'Documents', 'Proposals', 'Send demo'])
             ->assertSee('Stock, sales and due tracking')
             ->assertSee('<b>Dues</b>')
             ->assertSee('<i>First</i>')
@@ -79,7 +80,9 @@ class LeadTest extends TestCase
 
         $lead = Lead::sole();
         $this->assertSame(LeadStage::New, $lead->stage);
-        $this->assertTrue($lead->next_follow_up_date->isToday());
+        $task = $lead->tasks()->sole();
+        $this->assertSame(['Follow up', auth()->id()], [$task->title, $task->assigned_to]);
+        $this->assertTrue($task->due_at->isToday());
     }
 
     public function test_the_profile_can_be_edited(): void
@@ -121,55 +124,65 @@ class LeadTest extends TestCase
 
         $lead->refresh();
         $this->assertSame(LeadStage::Interested, $lead->stage);
-        $this->assertTrue($lead->next_follow_up_date->isSameDay(today()->addDays(3)));
+        $task = $lead->tasks()->sole();
+        $this->assertSame(['Send price', auth()->id()], [$task->title, $task->assigned_to]);
+        $this->assertTrue($task->interaction->is($record));
+        $this->assertTrue($task->due_at->isSameDay(today()->addDays(3)));
     }
 
-    public function test_a_communication_with_an_open_lead_needs_a_follow_up_date(): void
+    public function test_a_lead_without_a_next_task_is_listed_so_it_is_not_forgotten(): void
     {
         $lead = Lead::factory()->create();
+        $planned = Lead::factory()->withFollowUp(today()->addDay())->create();
+        $lost = Lead::factory()->create(['stage' => LeadStage::Lost]);
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
             ->callAction('addInteraction', data: ['description' => 'Will think about it'])
-            ->assertHasFormErrors(['follow_up_date' => 'required']);
+            ->assertHasNoFormErrors();
 
-        $this->assertSame(0, $lead->communications()->count());
+        $this->assertSame(1, $lead->communications()->count());
+        $this->assertSame(0, $lead->tasks()->count());
+        Livewire::test(ListLeads::class)
+            ->set('activeTab', 'unplanned')
+            ->assertCanSeeTableRecords([$lead])
+            ->assertCanNotSeeTableRecords([$planned, $lost]);
     }
 
     public function test_a_lost_lead_is_closed_and_talking_again_reopens_it(): void
     {
-        $lead = Lead::factory()->create();
+        $lead = Lead::factory()->withFollowUp(today()->addDay())->create();
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction('addInteraction', data: ['description' => 'Said no', 'stage' => LeadStage::Lost->value, 'lost_reason' => 'Budget too low'])
+            ->callAction('addInteraction', data: ['description' => 'Said no', 'stage' => LeadStage::Lost->value, 'lost_reason' => 'Budget too low', 'cancel_tasks' => true])
             ->assertHasNoFormErrors();
 
         $lead->refresh();
         $this->assertSame(LeadStage::Lost, $lead->stage);
         $this->assertSame('Budget too low', $lead->lost_reason);
-        $this->assertNull($lead->next_follow_up_date);
+        $this->assertSame(TaskStatus::Cancelled, $lead->tasks()->sole()->status);
 
         $lead->logContact(ActivityType::Call, 'Called back', today()->addWeek());
 
         $this->assertSame(LeadStage::Contacted, $lead->refresh()->stage);
         $this->assertNull($lead->lost_reason);
+        $this->assertTrue($lead->nextTask->due_at->isSameDay(today()->addWeek()));
     }
 
-    public function test_only_correcting_the_latest_communication_moves_the_follow_up(): void
+    public function test_an_interaction_finishes_the_chosen_tasks_only(): void
     {
         $lead = Lead::factory()->create();
-        $lead->logContact(ActivityType::Call, 'First', today()->addDay(), at: now()->subDay());
-        $lead->logContact(ActivityType::Call, 'Second', today()->addDays(2));
-        [$first, $second] = $lead->communications()->oldest('happened_at')->get()->all();
+        $done = $lead->planFollowUp(today(), 'Send the demo');
+        $open = $lead->planFollowUp(today()->addWeek(), 'Visit the shop');
+        $other = Lead::factory()->create()->planFollowUp(today());
+        $add = fn (array $taskIds) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('addInteraction', data: ['description' => 'Liked the demo', 'completed_task_ids' => $taskIds]);
 
-        $edit = fn (Activity $record, int $days) => Livewire::test(InteractionsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
-            ->callAction(TestAction::make('edit')->table($record), data: ['follow_up_date' => today()->addDays($days)->toDateString()])
-            ->assertHasNoFormErrors();
+        $add([$done->id])->assertHasNoFormErrors();
+        $this->assertSame([TaskStatus::Completed, TaskStatus::Pending], [$done->refresh()->status, $open->refresh()->status]);
+        $this->assertTrue($lead->nextTask->is($open));
 
-        $edit($first, 9);
-        $this->assertTrue($lead->refresh()->next_follow_up_date->isSameDay(today()->addDays(2)));
-
-        $edit($second, 5);
-        $this->assertTrue($lead->refresh()->next_follow_up_date->isSameDay(today()->addDays(5)));
+        $add([$other->id])->assertHasFormErrors();
+        $this->assertSame(TaskStatus::Pending, $other->refresh()->status);
     }
 
     public function test_communications_hide_system_entries_until_asked(): void
@@ -186,56 +199,58 @@ class LeadTest extends TestCase
             ->assertCanSeeTableRecords([$call, $system]);
     }
 
-    public function test_writing_requirements_moves_an_early_lead_forward_once(): void
+    public function test_writing_requirements_leaves_the_status_to_the_user(): void
     {
-        $lead = Lead::factory()->create();
+        $lead = Lead::factory()->create(['stage' => LeadStage::Interested]);
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
             ->callAction(TestAction::make('updateRequirements')->schemaComponent(), data: ['problems' => 'Dues are forgotten', 'budget' => '50,000'])
             ->assertHasNoFormErrors();
 
-        $lead->refresh();
-        $this->assertSame('Dues are forgotten', $lead->problems);
-        $this->assertSame(LeadStage::RequirementsCollected, $lead->stage);
-
-        // A status chosen by hand is not overwritten by later edits.
-        $lead->update(['stage' => LeadStage::MeetingScheduled]);
-        $lead->update(['required_features' => 'Stock']);
-        $this->assertSame(LeadStage::MeetingScheduled, $lead->refresh()->stage);
+        $this->assertSame('Dues are forgotten', $lead->refresh()->problems);
+        $this->assertSame(LeadStage::Interested, $lead->stage);
     }
 
-    public function test_follow_up_later_needs_a_date(): void
+    public function test_follow_up_later_needs_a_date_and_moves_the_next_task(): void
     {
         $lead = Lead::factory()->create();
+        $change = fn (?string $date) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('changeStatus', data: ['stage' => LeadStage::FollowUpLater->value, 'follow_up_date' => $date]);
 
-        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction('changeStatus', data: ['stage' => LeadStage::FollowUpLater->value, 'follow_up_date' => null])
-            ->assertHasFormErrors(['follow_up_date' => 'required']);
+        $change(null)->assertHasFormErrors(['follow_up_date' => 'required']);
 
-        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->callAction('changeStatus', data: ['stage' => LeadStage::FollowUpLater->value, 'follow_up_date' => today()->addMonth()->toDateString()])
-            ->assertHasNoFormErrors();
-
+        $change(today()->addMonth()->toDateString())->assertHasNoFormErrors();
         $this->assertSame(LeadStage::FollowUpLater, $lead->refresh()->stage);
-        $this->assertTrue($lead->next_follow_up_date->isSameDay(today()->addMonth()));
+        $this->assertTrue($lead->nextTask->due_at->isSameDay(today()->addMonth()));
+
+        // A second change moves the same task instead of adding another one.
+        $change(today()->addDays(10)->toDateString())->assertHasNoFormErrors();
+        $this->assertTrue($lead->tasks()->sole()->due_at->isSameDay(today()->addDays(10)));
     }
 
-    public function test_follow_up_lists_show_open_leads_by_date(): void
+    public function test_follow_up_lists_show_open_leads_by_their_next_task(): void
     {
-        $today = Lead::factory()->create();
-        $missed = Lead::factory()->create(['next_follow_up_date' => today()->subDays(2)]);
-        $soon = Lead::factory()->create(['next_follow_up_date' => today()->addDay()]);
-        $later = Lead::factory()->create(['next_follow_up_date' => today()->addMonth()]);
-        $lost = Lead::factory()->create(['stage' => LeadStage::Lost]);
+        $soon = Lead::factory()->withFollowUp(today()->addDay())->create();
+        $today = Lead::factory()->withFollowUp(today())->create();
+        // Only the earliest open task counts.
+        $missed = Lead::factory()->withFollowUp(today()->addMonth())->withFollowUp(today()->subDays(2))->create();
+        $later = Lead::factory()->withFollowUp(today()->addMonth())->create();
+        $later->planFollowUp(today()->subWeek())->update(['status' => TaskStatus::Completed]);
+        $lost = Lead::factory()->withFollowUp(today())->create(['stage' => LeadStage::Lost]);
 
         Livewire::test(FollowUps::class)
             ->assertCanSeeTableRecords([$missed, $today, $soon], inOrder: true)
             ->assertCanNotSeeTableRecords([$later, $lost]);
 
         Livewire::test(ListLeads::class)
+            ->assertCanSeeTableRecords([$missed, $today, $soon, $later], inOrder: true)
             ->set('activeTab', 'today')
             ->assertCanSeeTableRecords([$missed, $today])
             ->assertCanNotSeeTableRecords([$soon, $later, $lost])
+            ->filterTable('overdue')
+            ->assertCanSeeTableRecords([$missed])
+            ->assertCanNotSeeTableRecords([$today])
+            ->resetTableFilters()
             ->set('activeTab', 'upcoming')
             ->assertCanSeeTableRecords([$soon, $later])
             ->assertCanNotSeeTableRecords([$missed, $today, $lost]);
@@ -243,8 +258,8 @@ class LeadTest extends TestCase
 
     public function test_dashboard_counts_leads_and_links_to_the_filtered_list(): void
     {
-        $interested = Lead::factory()->count(2)->create(['stage' => LeadStage::Interested, 'next_follow_up_date' => today()->addDay()]);
-        $new = Lead::factory()->create();
+        $interested = Lead::factory()->count(2)->withFollowUp(today()->addDay())->create(['stage' => LeadStage::Interested]);
+        $new = Lead::factory()->withFollowUp(today())->create();
 
         Livewire::test(LeadStats::class)
             ->assertSeeInOrder(['Total leads', '3', 'New leads', '1', 'Interested', '2', 'Upcoming follow-ups', '2', '1 due today or overdue']);
@@ -474,6 +489,64 @@ class LeadTest extends TestCase
 
         $this->actingAs(User::factory()->admin()->create());
         Livewire::test(EditLead::class, ['record' => $lead->getRouteKey()])->assertActionVisible('delete');
+    }
+
+    public function test_a_lead_needs_one_way_to_be_reached(): void
+    {
+        $add = fn (array $data) => Livewire::test(ListLeads::class)->callAction('create', data: ['name' => 'Karim', ...$data]);
+
+        $add([])->assertHasFormErrors(['phone' => 'required_without_all']);
+        $add(['messenger_url' => 'javascript:alert(1)'])->assertHasFormErrors(['messenger_url']);
+        $add(['messenger_url' => 'https://m.me/karim'])->assertHasNoFormErrors();
+
+        $lead = Lead::sole();
+        $this->assertNull($lead->whatsappUrl());
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->assertActionVisible('messengerChat')
+            ->assertActionHidden('whatsappSummary');
+
+        Livewire::test(EditLead::class, ['record' => $lead->getRouteKey()])
+            ->fillForm(['business_name' => 'Karim Traders'])->call('save')->assertHasNoFormErrors();
+
+        $client = LeadConverter::convert($lead->refresh(), ['company_name' => 'Karim Traders', 'project_name' => 'POS'])->client;
+        $this->assertSame([null, 'Messenger: https://m.me/karim'], [$client->phone, $client->notes]);
+    }
+
+    public function test_leads_can_be_filtered_by_recent_changes(): void
+    {
+        $this->travel(-10)->days();
+        [$quiet, $talked] = Lead::factory()->count(2)->create()->all();
+        $this->travelBack();
+        $talked->logContact(ActivityType::Call, 'Talked', stage: $talked->stage);
+
+        Livewire::test(ListLeads::class)
+            ->filterTable('recent')
+            ->assertCanSeeTableRecords([$talked])
+            ->assertCanNotSeeTableRecords([$quiet]);
+    }
+
+    public function test_the_migration_turns_follow_up_dates_of_open_leads_into_tasks(): void
+    {
+        $user = auth()->user();
+        $date = today()->addDays(4);
+        [$plain, $talked, $planned, $lost, $undated] = Lead::factory()->count(5)->create()->all();
+        $talked->activities()->create(['type' => ActivityType::Call, 'description' => 'Talked', 'next_action' => 'Send price', 'follow_up_date' => $date]);
+        $planned->planFollowUp($date, 'Visit the shop');
+        $lost->update(['stage' => LeadStage::Lost]);
+        DB::table('leads')->where('id', '!=', $undated->id)->update(['next_follow_up_date' => $date->toDateString()]);
+
+        $migration = require database_path('migrations/2026_12_29_223801_turn_lead_follow_up_dates_into_tasks.php');
+        $migration->up();
+        $migration->up();
+
+        $task = $plain->tasks()->sole();
+        $this->assertSame(['Follow up', $user->id, TaskStatus::Pending], [$task->title, $task->assigned_to, $task->status]);
+        $this->assertTrue($task->due_at->equalTo($date->copy()->setTime(23, 59)));
+        $this->assertSame('Send price', $talked->tasks()->sole()->title);
+        $this->assertTrue($talked->tasks()->sole()->interaction->is($talked->communications()->sole()));
+        $this->assertSame('Visit the shop', $planned->tasks()->sole()->title);
+        $this->assertSame(0, $lost->tasks()->count() + $undated->tasks()->count());
+        $this->assertSame(4, DB::table('leads')->whereNotNull('next_follow_up_date')->count());
     }
 
     public function test_the_migration_keeps_answers_from_the_first_version(): void

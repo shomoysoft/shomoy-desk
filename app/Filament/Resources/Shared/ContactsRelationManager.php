@@ -91,8 +91,8 @@ class ContactsRelationManager extends RelationManager
                         ->authorize('update')
                         ->icon(Heroicon::OutlinedStar)
                         ->visible(fn (Contact $record) => $record->is_active && ! $isPrimary($record))
-                        ->disabled(fn (Contact $record) => blank($record->phone))
-                        ->tooltip(fn (Contact $record) => blank($record->phone) ? 'Add a phone number first' : null)
+                        ->disabled(fn (Contact $record) => ! $this->canBeReached($record))
+                        ->tooltip(fn (Contact $record) => $this->canBeReached($record) ? null : 'Add a phone number first')
                         ->action(fn (Contact $record) => $this->saved($record, ['is_primary' => true]))
                         ->successNotificationTitle('Primary contact changed')
                         ->after(fn (Action $action) => $action->success()),
@@ -115,6 +115,12 @@ class ContactsRelationManager extends RelationManager
                     DeleteAction::make(),
                 ]),
             ]);
+    }
+
+    /** A lead may be reached by WhatsApp or email only. */
+    private function canBeReached(Contact $contact): bool
+    {
+        return filled($contact->phone) || ($this->ownerRecord instanceof Lead && (filled($contact->whatsapp) || filled($contact->email)));
     }
 
     /** @param  array<string, mixed>  $data */

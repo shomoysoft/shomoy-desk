@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Models\Lead;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /** @extends Factory<Lead> */
@@ -18,8 +19,12 @@ class LeadFactory extends Factory
             'source' => LeadSource::Facebook,
             'interest' => 'Management System',
             'stage' => LeadStage::New,
-            'next_follow_up_date' => today(),
         ];
+    }
+
+    public function withFollowUp(CarbonInterface $date): static
+    {
+        return $this->afterCreating(fn (Lead $lead) => $lead->planFollowUp($date, assignee: $lead->assignee));
     }
 
     public function withRequirements(): static

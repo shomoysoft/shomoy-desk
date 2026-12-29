@@ -29,17 +29,32 @@ class BusinessProfile
             Tab::make('Contacts')->icon(Heroicon::OutlinedUsers)
                 ->badge(fn (Lead|Client $record) => $record->contacts()->count() ?: null)
                 ->schema([static::panel(ContactsRelationManager::class, $page)]),
-            Tab::make('Interactions')->icon(Heroicon::OutlinedChatBubbleLeftRight)
-                ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
-                ->schema([static::panel(InteractionsRelationManager::class, $page)]),
+            static::interactionsTab('Interactions', $page),
             Tab::make('Tasks')->icon(Heroicon::OutlinedClipboardDocumentCheck)
                 ->badge(fn (Lead|Client $record) => $record->tasks()->open()->count() ?: null)
                 ->badgeColor(fn (Lead|Client $record) => $record->tasks()->overdue()->exists() ? 'danger' : 'primary')
                 ->schema([static::panel(TasksRelationManager::class, $page)]),
-            Tab::make('Requirements')->icon(Heroicon::OutlinedClipboardDocumentList)
-                ->badge(fn (Lead|Client $record) => $record->requirements()->count() ?: null)
-                ->schema([...$requirements, static::panel(RequirementsRelationManager::class, $page)]),
+            static::requirementsTab($page, $requirements),
         ];
+    }
+
+    /** @param  class-string  $page */
+    public static function interactionsTab(string $label, string $page): Tab
+    {
+        return Tab::make($label)->icon(Heroicon::OutlinedChatBubbleLeftRight)
+            ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
+            ->schema([static::panel(InteractionsRelationManager::class, $page)]);
+    }
+
+    /**
+     * @param  class-string  $page
+     * @param  array<int, Component>  $requirements  Shown above the list of requirements
+     */
+    public static function requirementsTab(string $page, array $requirements = []): Tab
+    {
+        return Tab::make('Requirements')->icon(Heroicon::OutlinedClipboardDocumentList)
+            ->badge(fn (Lead|Client $record) => $record->requirements()->count() ?: null)
+            ->schema([...$requirements, static::panel(RequirementsRelationManager::class, $page)]);
     }
 
     /** A relation manager as the content of a tab. */
@@ -72,9 +87,7 @@ class BusinessProfile
         return [
             TextEntry::make('assignee.name')->label('Assigned person')->placeholder('Nobody'),
             TextEntry::make('contacts_total')->label('Contacts')->state(fn (Lead|Client $record) => $record->contacts()->count()),
-            TextEntry::make('last_communication')->placeholder('Never')
-                ->state(fn (Lead|Client $record) => $record->lastContactAt())
-                ->dateTime('d M Y, h:i A'),
+            static::lastCommunication(),
             TextEntry::make('next_follow_up')->label('Next follow-up')->placeholder('Nothing planned')->weight('bold')
                 ->state(fn (Lead|Client $record) => $record->nextFollowUpAt())
                 ->date('d M Y')
@@ -87,6 +100,13 @@ class BusinessProfile
                 })
                 ->color(fn (Lead|Client $record) => $record->tasks()->overdue()->exists() ? 'danger' : null),
         ];
+    }
+
+    public static function lastCommunication(): TextEntry
+    {
+        return TextEntry::make('last_communication')->placeholder('Never')
+            ->state(fn (Lead|Client $record) => $record->lastContactAt())
+            ->dateTime('d M Y, h:i A');
     }
 
     public static function recentInteractions(): Section

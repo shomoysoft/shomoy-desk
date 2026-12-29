@@ -316,7 +316,7 @@ class RolePermissionTest extends TestCase
     public function test_employees_reach_only_the_leads_assigned_to_them(): void
     {
         [$other, $own] = Lead::orderBy('id')->get()->all();
-        Lead::query()->update(['next_follow_up_date' => today()]);
+        Lead::all()->each->planFollowUp(today());
         Storage::disk(Document::DISK)->put('leads/memo.jpg', 'x');
         $other->attachFiles(['leads/memo.jpg' => 'others-memo.jpg']);
         $otherFile = $other->documents()->sole();
@@ -342,6 +342,61 @@ class RolePermissionTest extends TestCase
 
         $this->get($otherFile->viewUrl())->assertForbidden();
         $this->get(DocumentResource::getUrl('index'))->assertOk()->assertDontSee('others-memo.jpg');
+    }
+
+    public function test_the_owner_shares_a_lead_and_the_colleague_cannot_pass_it_on(): void
+    {
+        $permissions = ['leads' => ['view', 'edit']];
+        $owner = $this->signInWith($permissions);
+        $lead = Lead::factory()->withFollowUp(today())->create();
+        $colleague = User::factory()->withPermissions($permissions)->create();
+        $withoutLeads = User::factory()->withPermissions(['clients' => ['view']])->create();
+        $view = fn () => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()]);
+
+        $view()->callAction('share', data: ['participant_ids' => [$withoutLeads->id]])->assertHasFormErrors();
+        $view()->callAction('share', data: ['participant_ids' => [$colleague->id]])->assertHasNoFormErrors();
+        $this->assertSame([$colleague->id], $lead->participants()->pluck('users.id')->all());
+
+        $this->actingAs($colleague);
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertSee($owner->name);
+        Livewire::test(ListLeads::class)->assertCanSeeTableRecords([$lead])
+            ->filterTable('mine')->assertCanNotSeeTableRecords([$lead]);
+        $view()->assertActionVisible('addInteraction')->assertActionHidden('handOver')->assertActionHidden('share');
+        $this->assertTrue($colleague->can('update', $lead->tasks()->sole()));
+
+        $this->actingAs($owner);
+        $view()->callAction('share', data: ['participant_ids' => []])->assertHasNoFormErrors();
+        $this->actingAs($colleague)->get(LeadResource::getUrl('view', ['record' => $lead]))->assertNotFound();
+    }
+
+    public function test_handing_over_a_lead_moves_access_and_open_tasks_and_leaves_a_note(): void
+    {
+        $permissions = ['leads' => ['view', 'edit']];
+        $owner = $this->signInWith($permissions);
+        [$next, $helper] = User::factory()->count(2)->withPermissions($permissions)->create()->all();
+        $lead = Lead::factory()->create();
+        $lead->participants()->attach($next);
+        $open = $lead->planFollowUp(today(), assignee: $owner);
+        $helpersTask = $lead->planFollowUp(today(), assignee: $helper);
+        $handOver = fn (User $to, array $data) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('handOver', data: ['assigned_to' => $to->id, ...$data]);
+
+        $handOver($next, ['note' => ''])->assertHasFormErrors(['note' => 'required']);
+        $handOver($next, ['note' => 'Demo done, wants a price', 'move_tasks' => true])
+            ->assertHasNoFormErrors()
+            ->assertRedirect(LeadResource::getUrl('index'));
+
+        $this->assertSame($next->id, $lead->refresh()->assigned_to);
+        $this->assertSame([$next->id, $helper->id], [$open->refresh()->assigned_to, $helpersTask->refresh()->assigned_to]);
+        $note = $lead->communications()->sole();
+        $this->assertSame(["Handed over from {$owner->name} to {$next->name}", 'Demo done, wants a price', $owner->id], [$note->subject, $note->description, $note->user_id]);
+        $this->assertSame(0, $lead->participants()->count());
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertNotFound();
+
+        $this->actingAs($next);
+        $handOver($owner, ['note' => 'Back to you', 'move_tasks' => false, 'keep_access' => true])->assertHasNoFormErrors()->assertNoRedirect();
+        $this->assertSame($next->id, $open->refresh()->assigned_to);
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertSee('Shared with');
     }
 
     public function test_employees_reach_only_the_clients_assigned_to_them(): void

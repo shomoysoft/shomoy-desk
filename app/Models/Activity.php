@@ -162,16 +162,5 @@ class Activity extends Model
                 $activity->client_id = Project::whereKey($activity->project_id)->value('client_id');
             }
         });
-
-        // Correcting the date on the latest conversation also moves the lead's follow-up.
-        static::updated(function (Activity $activity) {
-            if (! $activity->lead || ! $activity->wasChanged('follow_up_date')) {
-                return;
-            }
-
-            if ($activity->lead->communications()->latest('happened_at')->latest('id')->first()?->is($activity)) {
-                $activity->lead->update(['next_follow_up_date' => $activity->follow_up_date]);
-            }
-        });
     }
 }

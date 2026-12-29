@@ -262,13 +262,18 @@ class BusinessProfileTest extends TestCase
         $this->assertTrue($client->nextFollowUpAt()->isSameDay(today()->addDays(3)));
     }
 
-    public function test_the_next_follow_up_of_a_lead_is_its_date_or_an_earlier_activity(): void
+    public function test_changing_a_task_on_the_overview_refreshes_the_next_task(): void
     {
-        $lead = Lead::factory()->create(['next_follow_up_date' => today()->addDays(5)]);
-        $this->assertTrue($lead->nextFollowUpAt()->isSameDay(today()->addDays(5)));
+        $lead = Lead::factory()->create();
+        $task = $lead->planFollowUp(today()->addDays(5), assignee: $this->user);
 
-        Task::factory()->create(['client_id' => null, 'lead_id' => $lead->id, 'due_at' => today()->addDays(2)]);
-        $this->assertTrue($lead->nextFollowUpAt()->isSameDay(today()->addDays(2)));
+        $this->tab(TasksRelationManager::class, $lead)
+            ->callAction(TestAction::make('edit')->table($task), data: ['due_at' => today()->addDays(2)->setTime(10, 0)->toDateTimeString()])
+            ->assertHasNoFormErrors()
+            ->assertDispatched('profile-updated');
+
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()
+            ->assertSee('Next task '.today()->addDays(2)->format('d M Y'));
     }
 
     public function test_attachments_open_for_people_who_can_open_the_client(): void
@@ -316,7 +321,8 @@ class BusinessProfileTest extends TestCase
     public function test_a_finished_task_can_also_be_saved_as_an_interaction(): void
     {
         $client = Client::factory()->create();
-        $lead = Lead::factory()->create(['next_follow_up_date' => today()->addDays(5)]);
+        $lead = Lead::factory()->create();
+        $planned = $lead->planFollowUp(today()->addDays(5));
 
         foreach ([$client, $lead] as $business) {
             $task = Task::factory()->create([
@@ -346,7 +352,7 @@ class BusinessProfileTest extends TestCase
         }
 
         $this->assertSame(LeadStage::Contacted, $lead->refresh()->stage);
-        $this->assertTrue($lead->next_follow_up_date->isSameDay(today()->addDays(5)));
+        $this->assertTrue($lead->nextTask->is($planned));
     }
 
     public function test_finishing_a_task_does_not_reopen_a_lost_lead(): void
@@ -466,20 +472,16 @@ class BusinessProfileTest extends TestCase
         $this->assertCount(0, LeadResource::getGlobalSearchResults('Shafiq'));
     }
 
-    public function test_the_first_requirement_moves_an_early_lead_forward(): void
+    public function test_a_requirement_goes_into_the_summary_without_its_internal_notes(): void
     {
         $lead = Lead::factory()->create();
 
         $this->tab(RequirementsRelationManager::class, $lead)
             ->callAction(TestAction::make('create')->table(), data: ['title' => 'Automated invoicing', 'notes' => 'SECRET'])
             ->assertHasNoFormErrors();
-        $this->assertSame(LeadStage::RequirementsCollected, $lead->refresh()->stage);
+        $this->assertSame(LeadStage::New, $lead->refresh()->stage);
         $this->assertStringContainsString('• Automated invoicing', $lead->whatsappSummary());
         $this->assertStringNotContainsString('SECRET', $lead->whatsappSummary());
-
-        $lead->update(['stage' => LeadStage::Interested]);
-        Requirement::factory()->create(['client_id' => null, 'lead_id' => $lead->id]);
-        $this->assertSame(LeadStage::Interested, $lead->refresh()->stage);
     }
 
     public function test_converting_a_lead_hands_over_contacts_activities_and_requirements(): void
@@ -528,7 +530,7 @@ class BusinessProfileTest extends TestCase
         foreach ($used as $business) {
             $delete($business)->assertActionDisabled('delete');
         }
-        foreach ([Lead::factory()->create(), Client::factory()->create()] as $business) {
+        foreach ([Lead::factory()->withFollowUp(today())->create(), Client::factory()->create()] as $business) {
             $contact = $business->primaryContact;
             $delete($business)->callAction('delete');
             $this->assertModelMissing($business);

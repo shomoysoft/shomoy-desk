@@ -8,6 +8,7 @@ use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Enums\ProjectStatus;
 use App\Enums\RequirementStatus;
+use App\Enums\TaskStatus;
 use App\Models\Concerns\IsBusiness;
 use App\Support\PhoneNumber;
 use Carbon\CarbonInterface;
@@ -17,12 +18,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
-/** Someone who may become a client: contact details, requirements and the next follow-up. */
+/** Someone who may become a client: contact details, requirements and what happens next. */
 #[Fillable([
-    'name', 'phone', 'whatsapp', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to', 'next_follow_up_date',
+    'name', 'phone', 'whatsapp', 'messenger_url', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to',
     'business_name', 'business_type', 'website', 'business_overview', 'current_process', 'problems', 'solution_needed',
     'required_features', 'budget', 'deadline', 'observations', 'notes', 'lost_reason',
 ])]
@@ -31,9 +34,7 @@ class Lead extends Model
     /** @use HasFactory<LeadFactory> */
     use HasFactory;
 
-    use IsBusiness {
-        nextFollowUpAt as private nextTaskDueAt;
-    }
+    use IsBusiness;
 
     /** What we learn about the business, with the label used on the profile and in summaries. */
     public const REQUIREMENTS = [
@@ -50,9 +51,6 @@ class Lead extends Model
     /** Answers that are for us only and never go into a message to the lead. */
     private const INTERNAL = ['budget', 'observations'];
 
-    /** Any of these means the requirements have been collected. */
-    private const NEEDS = ['problems', 'solution_needed', 'required_features'];
-
     /** Suggestions for the "interest" field; any free text is allowed. */
     public const SERVICES = [
         'Software Development', 'Web Application', 'Website', 'Mobile App', 'AI Solution', 'AI Automation', 'E-commerce',
@@ -68,7 +66,6 @@ class Lead extends Model
         return [
             'source' => LeadSource::class,
             'stage' => LeadStage::class,
-            'next_follow_up_date' => 'date',
             'converted_at' => 'datetime',
         ];
     }
@@ -76,6 +73,18 @@ class Lead extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    /** Colleagues who can also open this lead. */
+    public function participants(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class);
+    }
+
+    /** The first thing to do, which may already be overdue. */
+    public function nextTask(): HasOne
+    {
+        return $this->hasOne(Task::class)->ofMany(['due_at' => 'min', 'id' => 'min'], fn (Builder $query) => $query->open());
     }
 
     public function client(): BelongsTo
@@ -105,20 +114,21 @@ class Lead extends Model
     }
 
     /**
-     * Employees see only the leads assigned to them; admins see all.
+     * Employees see only the leads assigned to them or shared with them; admins see all.
      *
      * @param  Builder<Lead>  $query
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
         if (! $user->isAdmin()) {
-            $query->where($this->qualifyColumn('assigned_to'), $user->id);
+            $query->where(fn (Builder $q) => $q->where($this->qualifyColumn('assigned_to'), $user->id)
+                ->orWhereHas('participants', fn (Builder $participant) => $participant->whereKey($user->id)));
         }
     }
 
     public function isVisibleTo(User $user): bool
     {
-        return $user->isAdmin() || $this->assigned_to === $user->id;
+        return $user->isAdmin() || $this->assigned_to === $user->id || $this->participants->contains($user);
     }
 
     /** @param  Builder<Lead>  $query */
@@ -128,23 +138,47 @@ class Lead extends Model
     }
 
     /**
-     * Open leads to contact today, including the ones missed on earlier days.
+     * Adds the first open task, and its date as next_task_at for sorting.
+     *
+     * @param  Builder<Lead>  $query
+     */
+    public function scopeWithNextTask(Builder $query): void
+    {
+        $query->with('nextTask.assignee')
+            ->withMin(['tasks as next_task_at' => fn (Builder $task) => $task->open()], 'due_at')
+            ->withCasts(['next_task_at' => 'datetime']);
+    }
+
+    /**
+     * Open leads with a task due today, including the ones missed on earlier days.
      *
      * @param  Builder<Lead>  $query
      */
     public function scopeDueForFollowUp(Builder $query): void
     {
-        $query->open()->whereDate('next_follow_up_date', '<=', today());
+        $query->open()->whereHas('tasks', fn (Builder $task) => $task->open()->where('due_at', '<=', today()->endOfDay()));
     }
 
     /**
-     * Open leads with a follow-up planned after today.
+     * Open leads with nothing due yet and a task planned after today.
      *
      * @param  Builder<Lead>  $query
      */
     public function scopeUpcomingFollowUp(Builder $query): void
     {
-        $query->open()->whereDate('next_follow_up_date', '>', today());
+        $query->open()
+            ->whereHas('tasks', fn (Builder $task) => $task->open())
+            ->whereDoesntHave('tasks', fn (Builder $task) => $task->open()->where('due_at', '<=', today()->endOfDay()));
+    }
+
+    /**
+     * Open leads that would be forgotten, because nothing is planned.
+     *
+     * @param  Builder<Lead>  $query
+     */
+    public function scopeWithoutNextTask(Builder $query): void
+    {
+        $query->open()->whereDoesntHave('tasks', fn (Builder $task) => $task->open());
     }
 
     public function label(): string
@@ -167,12 +201,6 @@ class Lead extends Model
         return 'leads/'.$this->getKey();
     }
 
-    /** The follow-up date of the lead or its first open task, whichever is earlier. */
-    public function nextFollowUpAt(): ?CarbonInterface
-    {
-        return collect([$this->next_follow_up_date, $this->nextTaskDueAt()])->filter()->sort()->first();
-    }
-
     public function isConverted(): bool
     {
         return $this->project_id !== null;
@@ -180,16 +208,78 @@ class Lead extends Model
 
     public function isFollowUpOverdue(): bool
     {
-        return $this->stage->isOpen() && (bool) $this->next_follow_up_date?->isBefore(today());
+        return $this->stage->isOpen() && (bool) $this->nextTask?->isOverdue();
     }
 
-    public function hasRequirements(): bool
+    /** Move the next task to another day, or plan a follow-up when there is none. */
+    public function rescheduleNextTask(CarbonInterface $date): void
     {
-        return collect(self::NEEDS)->contains(fn (string $field) => filled($this->{$field}));
+        $task = $this->nextTask()->first();
+
+        if (! $task) {
+            $this->planFollowUp($date, assignee: $this->assignee ?? auth()->user());
+        } elseif (! $task->due_at->isSameDay($date)) {
+            $task->update(['due_at' => $date->copy()->setTimeFrom($task->due_at)]);
+        }
+
+        $this->unsetRelation('nextTask');
+    }
+
+    /** @param  array<int, int|string>  $taskIds */
+    public function completeTasks(array $taskIds): void
+    {
+        $this->tasks()->open()->whereKey($taskIds)->get()->each->update(['status' => TaskStatus::Completed]);
+        $this->unsetRelation('nextTask');
+    }
+
+    public function cancelOpenTasks(): void
+    {
+        $this->tasks()->open()->get()->each->update(['status' => TaskStatus::Cancelled]);
+        $this->unsetRelation('nextTask');
     }
 
     /**
-     * Record a conversation and move the lead to its next follow-up and status.
+     * Give the lead to someone else, with a note in the conversation history for the new person.
+     *
+     * @param  bool  $moveTasks  The open tasks of the previous person go along
+     * @param  bool  $keepAccess  The previous person can still open the lead
+     */
+    public function handOver(User $to, string $note, bool $moveTasks = true, bool $keepAccess = false): void
+    {
+        $from = $this->assignee;
+
+        DB::transaction(function () use ($from, $to, $note, $moveTasks, $keepAccess) {
+            $this->update(['assigned_to' => $to->id]);
+
+            if ($from && $moveTasks) {
+                $this->tasks()->open()->where('assigned_to', $from->id)->update(['assigned_to' => $to->id]);
+            }
+
+            if ($from && $keepAccess) {
+                $this->participants()->syncWithoutDetaching([$from->id]);
+            }
+
+            $this->recordInteraction([
+                'type' => ActivityType::Note,
+                'subject' => 'Handed over '.($from ? "from {$from->name} " : '')."to {$to->name}",
+                'description' => $note,
+            ]);
+        });
+
+        $this->unsetRelation('assignee')->unsetRelation('participants')->unsetRelation('nextTask');
+    }
+
+    /** A plain follow-up that nobody has worked on does not stop a wrong lead from being deleted. */
+    protected function tasksToKeep(): HasMany
+    {
+        return $this->tasks()->whereNot(fn (Builder $task) => $task
+            ->where('title', Task::FOLLOW_UP)
+            ->where('status', TaskStatus::Pending)
+            ->whereNull('activity_id'));
+    }
+
+    /**
+     * Record a conversation and move the lead to its next status. The next follow-up becomes a task.
      *
      * @param  array<string, mixed>  $details  More about the interaction: subject, direction, our_questions, decisions
      * @param  array<int, int|string>  $contactIds  Who took part
@@ -222,7 +312,7 @@ class Lead extends Model
                 'happened_at' => $at ?? now(),
             ], $contactIds, $files);
 
-            $this->update(['stage' => $stage, 'lost_reason' => $lostReason, 'next_follow_up_date' => $nextFollowUp]);
+            $this->update(['stage' => $stage, 'lost_reason' => $lostReason]);
         });
     }
 
@@ -310,9 +400,12 @@ class Lead extends Model
             ->implode("\n");
     }
 
-    public function whatsappUrl(?string $message = null): string
+    /** Null when we only know them on Messenger or by email. */
+    public function whatsappUrl(?string $message = null): ?string
     {
-        return PhoneNumber::whatsappUrl($this->whatsapp ?: $this->phone, $message);
+        $number = $this->whatsapp ?: $this->phone;
+
+        return $number ? PhoneNumber::whatsappUrl($number, $message) : null;
     }
 
     /** Message asking the lead to confirm what we understood and send the missing papers. */
@@ -332,17 +425,8 @@ class Lead extends Model
     protected static function booted(): void
     {
         static::saving(function (Lead $lead) {
-            // Writing down the first need moves an early lead forward, unless a status was chosen by hand.
-            $hadRequirements = collect(self::NEEDS)->contains(fn (string $field) => filled($lead->getOriginal($field)));
-
-            if ($lead->exists && ! $lead->isDirty('stage') && ! $hadRequirements && $lead->hasRequirements()
-                && $lead->stage->isBefore(LeadStage::RequirementsCollected)) {
-                $lead->stage = LeadStage::RequirementsCollected;
-            }
-
-            if (! $lead->stage->isOpen()) {
-                $lead->next_follow_up_date = null;
-            }
+            // The column cannot be null; a lead may have only a Messenger link.
+            $lead->phone ??= '';
 
             if ($lead->stage !== LeadStage::Lost) {
                 $lead->lost_reason = null;
@@ -362,6 +446,12 @@ class Lead extends Model
         ));
 
         static::updated(function (Lead $lead) {
+            // The lead is theirs now; otherwise they would keep access after handing it over again.
+            if ($lead->wasChanged('assigned_to') && $lead->assigned_to) {
+                $lead->participants()->detach($lead->assigned_to);
+                $lead->unsetRelation('participants');
+            }
+
             if ($lead->wasChanged('stage')) {
                 Activity::log(
                     "Lead status changed to {$lead->stage->getLabel()}".($lead->lost_reason ? ": {$lead->lost_reason}" : ''),

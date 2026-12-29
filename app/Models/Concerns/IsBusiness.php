@@ -8,6 +8,7 @@ use App\Models\Contact;
 use App\Models\Lead;
 use App\Models\Requirement;
 use App\Models\Task;
+use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -86,9 +87,29 @@ trait IsBusiness
     public function hasHistory(): bool
     {
         return $this->communications()->exists()
-            || $this->tasks()->exists()
+            || $this->tasksToKeep()->exists()
             || $this->requirements()->exists()
             || $this->documents()->exists();
+    }
+
+    /** The tasks that are part of the history. */
+    protected function tasksToKeep(): HasMany
+    {
+        return $this->tasks();
+    }
+
+    /** Every follow-up is a task, so there is one place to look and one date to change. */
+    public function planFollowUp(CarbonInterface $date, ?string $title = null, ?User $assignee = null, ?Activity $interaction = null): Task
+    {
+        $people = $interaction?->contacts()->get();
+
+        return $this->tasks()->create([
+            'title' => mb_substr($title ?: Task::FOLLOW_UP, 0, 255),
+            'due_at' => $date->copy()->setTime(23, 59),
+            'assigned_to' => $assignee?->id,
+            'contact_id' => $people?->count() === 1 ? $people->first()->id : null,
+            'activity_id' => $interaction?->id,
+        ]);
     }
 
     public function setPrimaryContact(Contact $contact): void
@@ -112,7 +133,7 @@ trait IsBusiness
     }
 
     /**
-     * Save a conversation with the people who took part and its attachments.
+     * Save a conversation with the people who took part and its attachments. A follow-up date becomes a task for the person who wrote it down.
      *
      * @param  array<string, mixed>  $attributes
      * @param  array<int, int|string>  $contactIds
@@ -125,6 +146,10 @@ trait IsBusiness
             $activity->contacts()->sync($this->contacts()->whereKey($contactIds)->pluck('id'));
             $activity->attachFiles($files);
 
+            if ($activity->follow_up_date) {
+                $this->planFollowUp($activity->follow_up_date, $activity->next_action ?: 'Follow up: '.$activity->title(), $activity->user, $activity);
+            }
+
             return $activity;
         });
     }
@@ -132,7 +157,7 @@ trait IsBusiness
     /** Bring the primary contact in line with the contact details typed on the lead or client. */
     private function updatePrimaryContact(): void
     {
-        $details = collect(static::contactColumns())->mapWithKeys(fn (string $detail, string $column) => [$detail => $this->{$column}]);
+        $details = collect(static::contactColumns())->mapWithKeys(fn (string $detail, string $column) => [$detail => $this->{$column} ?: null]);
         $primary = $this->primaryContact()->first();
 
         if (! $primary && $details->filter()->isEmpty()) {
