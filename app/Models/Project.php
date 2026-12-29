@@ -87,20 +87,21 @@ class Project extends Model
     }
 
     /**
-     * Employees see only the projects of their own clients; admins see all.
+     * Employees see the projects assigned to them and those of their own clients; admins see all.
      *
      * @param  Builder<Project>  $query
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
         if (! $user->isAdmin()) {
-            $query->whereHas('client', fn (Builder $client) => $client->visibleTo($user));
+            $query->where(fn (Builder $q) => $q->where($this->qualifyColumn('assigned_to'), $user->id)
+                ->orWhereHas('client', fn (Builder $client) => $client->visibleTo($user)));
         }
     }
 
     public function isVisibleTo(User $user): bool
     {
-        return $user->isAdmin() || (bool) $this->client?->isVisibleTo($user);
+        return $user->isAdmin() || $this->assigned_to === $user->id || (bool) $this->client?->isVisibleTo($user);
     }
 
     public function outstanding(): float

@@ -425,6 +425,61 @@ class RolePermissionTest extends TestCase
         }
     }
 
+    public function test_a_person_assigned_to_a_project_reaches_it_but_not_its_client(): void
+    {
+        $user = $this->signInWith(collect(PermissionSection::cases())->mapWithKeys(fn (PermissionSection $s) => [$s->value => array_keys($s->actions())])->all());
+        $colleague = User::factory()->create();
+        $client = Client::factory()->create(['company_name' => 'Others Ltd', 'contact_person' => 'Mr. Hidden', 'phone' => '01555000111']);
+        $client->update(['assigned_to' => $colleague->id]);
+        [$assigned, $other] = Project::factory()->count(2)->create(['client_id' => $client->id])->all();
+        $assigned->update(['assigned_to' => $user->id]);
+        $other->update(['assigned_to' => $colleague->id]);
+        [$payment, $otherPayment] = collect([$assigned, $other])
+            ->map(fn (Project $project) => Payment::create(['project_id' => $project->id, 'amount' => 7000, 'method' => 'cash', 'paid_at' => today()]))->all();
+        [$receipt, $otherReceipt] = [DocumentGenerator::receipt($payment), DocumentGenerator::receipt($otherPayment)];
+
+        Livewire::test(ListProjects::class)->assertCanSeeTableRecords([$assigned])->assertCanNotSeeTableRecords([$other]);
+        Livewire::test(ListPayments::class)->assertCanSeeTableRecords([$payment])->assertCanNotSeeTableRecords([$otherPayment]);
+        $this->assertCount(1, ProjectResource::getGlobalSearchResults('Others Ltd'));
+        $this->get($receipt->viewUrl())->assertOk();
+        $this->get($otherReceipt->viewUrl())->assertForbidden();
+        $this->get(ProjectResource::getUrl('view', ['record' => $other]))->assertNotFound();
+
+        // The client itself, its contact details and its other projects stay closed.
+        $this->get(ProjectResource::getUrl('view', ['record' => $assigned]))->assertOk()
+            ->assertSee('Others Ltd')->assertDontSee('Mr. Hidden')->assertDontSee('01555000111');
+        $this->get(ClientResource::getUrl('view', ['record' => $client]))->assertNotFound();
+
+        // Editing keeps the client, and only an admin decides who is assigned.
+        Livewire::test(EditProject::class, ['record' => $assigned->getRouteKey()])
+            ->assertFormFieldHidden('assigned_to')
+            ->fillForm(['name' => 'Renamed'])
+            ->set('data.assigned_to', $colleague->id)
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $assigned->refresh();
+        $this->assertSame(['Renamed', $client->id, $user->id], [$assigned->name, $assigned->client_id, $assigned->assigned_to]);
+
+        $assigned->update(['assigned_to' => null]);
+        $this->get(ProjectResource::getUrl('view', ['record' => $assigned]))->assertNotFound();
+        $this->get($receipt->viewUrl())->assertForbidden();
+    }
+
+    public function test_an_admin_assigns_a_project(): void
+    {
+        $employee = User::factory()->withPermissions(['projects' => ['view']])->create();
+        $project = Project::first();
+        $this->assertFalse($employee->can('view', $project));
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(EditProject::class, ['record' => $project->getRouteKey()])
+            ->fillForm(['assigned_to' => $employee->id])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue($employee->can('view', $project->fresh()));
+    }
+
     public function test_a_lead_does_not_open_the_project_of_someone_elses_client(): void
     {
         $user = $this->signInWith(['leads' => ['view', 'edit'], 'projects' => ['view'], 'proposals' => ['view', 'create']]);

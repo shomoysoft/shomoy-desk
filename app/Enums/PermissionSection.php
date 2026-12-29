@@ -35,12 +35,12 @@ enum PermissionSection: string implements HasLabel
         return match ($this) {
             self::Leads => 'Only leads assigned to the employee, with the call guide, communications, requirements and files. Edit is needed to add communications.',
             self::Clients => 'Only clients assigned to the employee, with contact details and timeline. Edit is needed to add timeline notes.',
-            self::Projects => 'Only projects of the employee\'s own clients: status, schedule and timeline, without prices.',
-            self::Proposals => 'Only for the employee\'s own clients. Shows the prices in each proposal.',
-            self::PaymentRequests => 'Only for the employee\'s own clients. Shows the amount of each request.',
-            self::Payments => 'Only for the employee\'s own clients. Shows the amount of each payment.',
-            self::Documents => 'Only files of the employee\'s own leads and clients, and of their projects. Proposal, payment request and receipt files also need access to their own section.',
-            self::Finance => 'Project values, received and outstanding amounts, and the income figures on the dashboard, all counted from the employee\'s own clients.',
+            self::Projects => 'Only projects assigned to the employee or of their own clients: status, schedule and timeline, without prices.',
+            self::Proposals => 'Only for projects the employee can see. Shows the prices in each proposal, and the client\'s contact details in the PDF.',
+            self::PaymentRequests => 'Only for projects the employee can see. Shows the amount of each request, and the client\'s contact details in the PDF.',
+            self::Payments => 'Only for projects the employee can see. Shows the amount of each payment, and the client\'s contact details in the receipt.',
+            self::Documents => 'Only files of the employee\'s own leads and clients, and of projects they can see. Proposal, payment request and receipt files also need access to their own section.',
+            self::Finance => 'Project values, received and outstanding amounts, and the income figures on the dashboard, all counted from the projects the employee can see.',
         };
     }
 

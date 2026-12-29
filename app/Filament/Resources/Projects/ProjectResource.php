@@ -90,7 +90,8 @@ class ProjectResource extends Resource
                         ->schema([
                             Select::make('client_id')
                                 ->label('Client')
-                                ->relationship('client', 'company_name', fn (Builder $query) => $query->visibleTo(auth()->user()))
+                                ->relationship('client', 'company_name', fn (Builder $query, ?Project $record) => $query
+                                    ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('clients.id', $record?->client_id)))
                                 ->searchable()
                                 ->preload()
                                 ->required()
@@ -127,7 +128,9 @@ class ProjectResource extends Resource
                         ]),
                     Section::make('Team')
                         ->schema([
-                            Select::make('assigned_to')->label('Assigned to')->relationship('assignee', 'name')->searchable()->preload(),
+                            Select::make('assigned_to')->label('Assigned to')->relationship('assignee', 'name')->searchable()->preload()
+                                ->helperText('Employees see the projects assigned to them, and those of their own clients.')
+                                ->visible(fn () => auth()->user()->isAdmin()),
                             TextInput::make('team')->placeholder('e.g. Rakib (dev), Sumi (design)')->maxLength(255),
                         ]),
                 ]),
