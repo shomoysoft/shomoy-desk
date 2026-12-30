@@ -1,0 +1,224 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ActivityType;
+use App\Enums\LeadCategory;
+use App\Enums\ScheduleStatus;
+use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\Shared\InteractionsRelationManager;
+use App\Filament\Widgets\FollowUps;
+use App\Models\Activity;
+use App\Models\Client;
+use App\Models\Lead;
+use App\Models\User;
+use App\Services\LeadConverter;
+use Carbon\CarbonInterface;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class ScheduleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo('2027-01-10 10:00:00');
+        $this->actingAs(User::factory()->withPermissions(['leads' => ['view', 'create', 'edit']])->create());
+    }
+
+    private function meeting(Lead $lead, ?CarbonInterface $at = null): Activity
+    {
+        return $lead->planSchedule(ActivityType::OnlineMeeting, $at ?? now()->addDays(2), 'Show stock');
+    }
+
+    private function history(Lead|Client $business): Testable
+    {
+        return Livewire::test(InteractionsRelationManager::class, [
+            'ownerRecord' => $business->fresh(),
+            'pageClass' => $business instanceof Lead ? ViewLead::class : ViewClient::class,
+        ]);
+    }
+
+    /** @return array<string, array{string, string, ActivityType, string|null}> */
+    public static function plans(): array
+    {
+        return [
+            'meeting on Google Meet' => ['meeting', 'online_meeting', ActivityType::OnlineMeeting, 'Show the demo'],
+            'meeting in person' => ['meeting', 'meeting', ActivityType::Meeting, null],
+            'follow-up by phone' => ['follow_up', 'call', ActivityType::Call, null],
+            'follow-up on WhatsApp' => ['follow_up', 'whatsapp', ActivityType::WhatsApp, 'Ask about the price'],
+        ];
+    }
+
+    #[DataProvider('plans')]
+    public function test_a_planned_contact_puts_the_lead_in_upcoming(string $kind, string $method, ActivityType $type, ?string $note): void
+    {
+        $lead = Lead::factory()->create();
+
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('planSchedule', data: ['method' => $method, 'date' => '2027-01-12', 'time' => '15:30', 'agenda' => $note])
+            ->assertHasNoFormErrors()
+            ->assertDispatched('profile-updated');
+
+        $schedule = $lead->activities()->planned()->sole();
+        $this->assertSame([$kind, $type, '2027-01-12 15:30:00', $note], [$schedule->schedule_kind->value, $schedule->type, $schedule->happened_at->toDateTimeString(), $schedule->agenda]);
+        $this->assertSame(LeadCategory::Upcoming, $lead->fresh()->category());
+        $this->assertNull($lead->lastContactAt());
+        $this->assertSame(0, $lead->tasks()->count());
+    }
+
+    public function test_a_plan_needs_a_method_and_a_time_in_the_future(): void
+    {
+        $lead = Lead::factory()->create();
+        $plan = fn (array $data) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('planSchedule', data: $data);
+
+        $plan([])->assertHasFormErrors(['method' => 'required', 'date' => 'required', 'time' => 'required']);
+        $plan(['method' => 'email', 'date' => '2027-01-12', 'time' => '15:00'])->assertHasFormErrors(['method']);
+        $plan(['method' => 'call', 'date' => '2027-01-09', 'time' => '15:00'])->assertHasFormErrors(['date']);
+        $plan(['method' => 'call', 'date' => '2027-01-10', 'time' => '09:00'])->assertHasFormErrors(['time']);
+        $this->assertSame(0, $lead->activities()->planned()->count());
+
+        $plan(['method' => 'call', 'date' => '2027-01-10', 'time' => '11:00'])->assertHasNoFormErrors();
+    }
+
+    public function test_completing_a_schedule_does_not_invent_an_interaction(): void
+    {
+        $new = Lead::factory()->create();
+        $contacted = Lead::factory()->contacted()->create();
+
+        foreach ([[$new, LeadCategory::NotContacted], [$contacted, LeadCategory::Contacted]] as [$lead, $category]) {
+            $meeting = $this->meeting($lead, now()->subDay());
+            $interactions = $lead->communications()->held()->count();
+            $this->assertSame(LeadCategory::Upcoming, $lead->fresh()->category());
+
+            $this->history($lead)
+                ->callAction(TestAction::make('completeSchedule')->table($meeting))
+                ->assertDispatched('profile-updated')
+                ->assertCanSeeTableRecords([$meeting])
+                ->assertActionHidden(TestAction::make('completeSchedule')->table($meeting))
+                ->assertActionHidden(TestAction::make('reschedule')->table($meeting));
+
+            $this->assertSame([ScheduleStatus::Completed, 'Show stock', ''], [$meeting->refresh()->schedule_status, $meeting->agenda, $meeting->description]);
+            $this->assertSame($interactions, $lead->communications()->held()->count());
+            $this->assertSame($category, $lead->fresh()->category());
+        }
+    }
+
+    public function test_a_lead_stays_in_upcoming_while_something_else_is_planned(): void
+    {
+        $lead = Lead::factory()->contacted()->create();
+        $first = $this->meeting($lead);
+        $second = $this->meeting($lead, now()->addWeek());
+
+        $first->closeSchedule(ScheduleStatus::Completed);
+
+        $this->assertSame(LeadCategory::Upcoming, $lead->fresh()->category());
+        $this->assertTrue($lead->fresh()->nextSchedule->is($second));
+    }
+
+    public function test_a_cancelled_schedule_stays_in_the_history(): void
+    {
+        $lead = Lead::factory()->contacted()->create();
+        $meeting = $this->meeting($lead);
+
+        $this->history($lead)->callAction(TestAction::make('cancelSchedule')->table($meeting))->assertCanSeeTableRecords([$meeting]);
+
+        $this->assertSame(ScheduleStatus::Cancelled, $meeting->refresh()->schedule_status);
+        $this->assertSame(LeadCategory::Contacted, $lead->fresh()->category());
+
+        // A colleague with an older page open cannot change it any more.
+        $meeting->closeSchedule(ScheduleStatus::Completed);
+        $meeting->reschedule(ActivityType::Call, now()->addMonth());
+        $this->assertSame([ScheduleStatus::Cancelled, '2027-01-12 10:00:00'], [$meeting->refresh()->schedule_status, $meeting->happened_at->toDateTimeString()]);
+    }
+
+    public function test_rescheduling_moves_the_same_entry_and_leaves_a_trace(): void
+    {
+        $lead = Lead::factory()->create();
+        $meeting = $this->meeting($lead, now()->subDay());
+
+        $this->history($lead)
+            ->mountAction(TestAction::make('reschedule')->table($meeting))
+            ->assertSchemaStateSet(['method' => 'online_meeting', 'agenda' => 'Show stock'])
+            ->callMountedAction()
+            ->assertHasFormErrors(['date'])
+            ->fillForm(['date' => '2027-01-15', 'time' => '11:00'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue($lead->activities()->planned()->sole()->is($meeting));
+        $this->assertSame(['2027-01-15 11:00:00', 'Show stock'], [$meeting->refresh()->happened_at->toDateTimeString(), $meeting->agenda]);
+        $this->assertSame(1, $lead->activities()->where('description', 'Google Meet / Online moved from 09 Jan 2027, 10:00 AM to 15 Jan 2027, 11:00 AM')->count());
+    }
+
+    public function test_the_history_shows_interactions_and_schedules_together(): void
+    {
+        $lead = Lead::factory()->contacted()->create();
+        $meeting = $this->meeting($lead);
+
+        $this->history($lead)
+            ->assertCanSeeTableRecords([$meeting, $lead->communications()->held()->sole()], inOrder: true)
+            ->assertSeeInOrder(['Planned contact', 'Planned', 'Google Meet', 'Show stock', 'Phone Call', 'First call', 'Talked'])
+            ->assertSee('planned-row')
+            ->assertActionHidden(TestAction::make('edit')->table($meeting))
+            ->assertActionHidden(TestAction::make('delete')->table($meeting));
+    }
+
+    public function test_viewers_cannot_change_schedules(): void
+    {
+        $lead = Lead::factory()->create();
+        $meeting = $this->meeting($lead);
+        $viewer = User::factory()->withPermissions(['leads' => ['view']])->create();
+        $lead->participants()->attach($viewer);
+
+        $this->actingAs($viewer);
+        $history = $this->history($lead)->assertCanSeeTableRecords([$meeting]);
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])->assertActionHidden('planSchedule');
+        $dashboard = Livewire::test(FollowUps::class)->assertCanSeeTableRecords([$meeting]);
+
+        foreach (['completeSchedule', 'reschedule', 'cancelSchedule'] as $action) {
+            $history->assertActionHidden(TestAction::make($action)->table($meeting));
+            $dashboard->assertActionHidden(TestAction::make($action)->table($meeting));
+        }
+    }
+
+    public function test_the_dashboard_lists_planned_contacts_by_date(): void
+    {
+        $lead = Lead::factory()->create();
+        $later = $this->meeting($lead, now()->addMonth());
+        $passed = $this->meeting($lead, now()->subDays(2));
+        $done = $this->meeting($lead);
+        $done->closeSchedule(ScheduleStatus::Completed);
+        $foreign = $this->meeting(Lead::factory()->create(['assigned_to' => User::factory()->create()->id]));
+
+        Livewire::test(FollowUps::class)
+            ->assertCanSeeTableRecords([$passed, $later], inOrder: true)
+            ->assertCanNotSeeTableRecords([$done, $foreign])
+            ->assertDontSee('Overdue')
+            ->callAction(TestAction::make('completeSchedule')->table($passed))
+            ->assertCanNotSeeTableRecords([$passed]);
+    }
+
+    public function test_a_schedule_stays_with_the_client_after_conversion(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $lead = Lead::factory()->create();
+        $meeting = $this->meeting($lead);
+        $client = LeadConverter::convert($lead, ['company_name' => 'Karim Traders', 'project_name' => 'POS'])->client;
+
+        $this->assertTrue($client->nextScheduleAt()->equalTo($meeting->happened_at));
+        $this->history($client)->callAction(TestAction::make('completeSchedule')->table($meeting));
+
+        $this->assertSame(ScheduleStatus::Completed, $meeting->refresh()->schedule_status);
+        $this->assertNull($client->lastContactAt());
+    }
+}

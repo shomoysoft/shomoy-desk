@@ -10,7 +10,7 @@ class ManageQuestions extends ManageRecords
 {
     protected static string $resource = QuestionResource::class;
 
-    protected ?string $subheading = 'Questions to pick from on a lead. Changing one here does not change leads that already have it.';
+    protected ?string $subheading = 'These questions are open during every call. Changing one here does not change answers that were already given.';
 
     protected function getHeaderActions(): array
     {

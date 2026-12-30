@@ -28,7 +28,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     {
         return match ($this) {
             self::Note => 'Note',
-            self::Meeting => 'Physical Meeting',
+            self::Meeting => 'Meeting',
             self::Call => 'Phone Call',
             self::WhatsApp => 'WhatsApp',
             self::Messenger => 'Facebook Messenger',
@@ -79,18 +79,32 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
         return [self::Call, self::WhatsApp, self::Messenger, self::OnlineMeeting, self::Meeting, self::Email, self::Other];
     }
 
-    /** Types that are planned with an agenda, as options for a select. @return array<string, string> */
-    public static function meetings(): array
+    /** Types to choose from when recording an interaction. @return array<string, string> */
+    public static function interactions(): array
     {
-        return collect([self::Meeting, self::OnlineMeeting])
+        return collect([self::Meeting, self::Call, self::WhatsApp, self::Email, self::Other])
             ->mapWithKeys(fn (self $type) => [$type->value => $type->getLabel()])
             ->all();
     }
 
-    /** Calls and messages come in or go out; meetings and notes do not. */
-    public function hasDirection(): bool
+    /** Ways to get in touch for a planned contact, as options for a select. @return array<string, string> */
+    public static function methods(): array
     {
-        return in_array($this, [self::Call, self::WhatsApp, self::Messenger, self::Email, self::Other], true);
+        return collect([self::OnlineMeeting, self::WhatsApp, self::Call, self::Meeting])
+            ->mapWithKeys(fn (self $type) => [$type->value => $type->methodLabel()])
+            ->all();
+    }
+
+    /** Null when it is not a way to get in touch for a planned contact. */
+    public function methodLabel(): ?string
+    {
+        return match ($this) {
+            self::OnlineMeeting => 'Google Meet',
+            self::WhatsApp => 'WhatsApp',
+            self::Call => 'Phone Call',
+            self::Meeting => 'In Person',
+            default => null,
+        };
     }
 
     /** Ways a contact can prefer to be reached, as options for a select. @return array<string, string> */

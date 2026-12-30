@@ -3,20 +3,21 @@
 namespace App\Models\Concerns;
 
 use App\Enums\ActivityType;
-use App\Enums\TaskStatus;
+use App\Enums\ScheduleKind;
+use App\Enums\ScheduleStatus;
 use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\Lead;
 use App\Models\Requirement;
 use App\Models\Task;
-use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What a lead and a client have in common: contacts, interactions, tasks and requirements.
+ * What a lead and a client have in common: contacts, interactions and schedules.
  *
  * The contact columns on the lead or client itself are a copy of the primary contact, used by lists, search and PDFs.
  */
@@ -56,18 +57,19 @@ trait IsBusiness
         return $this->hasMany(Activity::class);
     }
 
-    /** Conversations and notes, without the entries the system adds. */
+    /** Conversations, notes and schedules, without the entries the system adds. */
     public function communications(): HasMany
     {
         return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
     }
 
-    /** Follow-up tasks. */
+    /** Tasks from before follow-ups were planned on the timeline. They are kept but have no screen. */
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);
     }
 
+    /** Requirements from before the pages were simplified. They are kept and shown read-only. */
     public function requirements(): HasMany
     {
         return $this->hasMany(Requirement::class);
@@ -75,19 +77,21 @@ trait IsBusiness
 
     public function lastContactAt(): ?CarbonInterface
     {
-        return $this->activities()->held()->whereIn('type', ActivityType::contacts())->latest('happened_at')->first()?->happened_at;
+        return $this->activities()->contact()->latest('happened_at')->first()?->happened_at;
     }
 
-    /** The earliest thing planned, which may already be overdue. */
-    public function nextFollowUpAt(): ?CarbonInterface
+    /** The earliest contact that is still planned. */
+    public function nextScheduleAt(): ?CarbonInterface
     {
-        return $this->tasks()->open()->oldest('due_at')->first()?->due_at;
+        return $this->activities()->planned()->oldest('happened_at')->first()?->happened_at;
     }
 
     /** Records worth keeping, so the business must not be deleted. */
     public function hasHistory(): bool
     {
-        return $this->communications()->exists()
+        $isEmptyPlan = fn (Builder $activity) => $activity->planned()->whereNull('subject')->whereNull('agenda');
+
+        return $this->communications()->whereNot($isEmptyPlan)->exists()
             || $this->tasksToKeep()->exists()
             || $this->requirements()->exists()
             || $this->documents()->exists()
@@ -100,18 +104,21 @@ trait IsBusiness
         return $this->tasks();
     }
 
-    /** Every follow-up is a task, so there is one place to look and one date to change. */
-    public function planFollowUp(CarbonInterface $date, ?string $title = null, ?User $assignee = null, ?Activity $interaction = null): Task
+    /** Plan the next contact. */
+    public function planSchedule(ActivityType $method, CarbonInterface $at, ?string $note = null): Activity
     {
-        $people = $interaction?->contacts()->get();
-
-        return $this->tasks()->create([
-            'title' => mb_substr($title ?: Task::FOLLOW_UP, 0, 255),
-            'due_at' => $date->copy()->setTime(23, 59),
-            'assigned_to' => $assignee?->id,
-            'contact_id' => $people?->count() === 1 ? $people->first()->id : null,
-            'activity_id' => $interaction?->id,
+        $schedule = $this->activities()->create([
+            'type' => $method,
+            'is_planned' => true,
+            'schedule_kind' => ScheduleKind::forMethod($method),
+            'schedule_status' => ScheduleStatus::Planned,
+            'agenda' => $note,
+            'description' => '',
+            'happened_at' => $at,
         ]);
+        $this->unsetRelation('nextSchedule');
+
+        return $schedule;
     }
 
     public function setPrimaryContact(Contact $contact): void
@@ -135,36 +142,20 @@ trait IsBusiness
     }
 
     /**
-     * Save a conversation with the people who took part and its attachments. A follow-up date becomes a task for the person who wrote it down.
+     * Save a conversation that took place. Every one is a new entry, so earlier notes are never overwritten.
      *
      * @param  array<string, mixed>  $attributes
-     * @param  array<int, int|string>  $contactIds
-     * @param  array<string, string>  $files  Path on the private disk => original file name
-     * @param  Activity|null  $meeting  The planned meeting this is the result of
-     * @param  array<int, int|string>|null  $staffIds  Colleagues who took part; null leaves them as they are
+     * @param  array<int, int|string>  $contactIds  Who took part
      */
-    protected function recordInteraction(array $attributes, array $contactIds = [], array $files = [], ?Activity $meeting = null, ?array $staffIds = null): Activity
+    public function recordInteraction(array $attributes, array $contactIds = []): Activity
     {
-        return DB::transaction(function () use ($attributes, $contactIds, $files, $meeting, $staffIds) {
-            if ($meeting) {
-                // Someone else may have recorded the result meanwhile; it must not be overwritten.
-                $activity = $this->activities()->planned()->lockForUpdate()->findOrFail($meeting->getKey());
-                $activity->reminders()->get()->each->update(['status' => TaskStatus::Completed]);
-                $activity->update([...$attributes, 'is_planned' => false, 'user_id' => auth()->id() ?? $activity->user_id]);
-            } else {
-                $activity = $this->activities()->create($attributes);
-            }
-
+        return DB::transaction(function () use ($attributes, $contactIds) {
+            $activity = $this->activities()->create($attributes);
             $activity->contacts()->sync($this->contacts()->whereKey($contactIds)->pluck('id'));
 
-            if ($staffIds !== null) {
-                $activity->staff()->sync($staffIds);
-            }
-
-            $activity->attachFiles($files);
-
-            if ($activity->follow_up_date) {
-                $this->planFollowUp($activity->follow_up_date, $activity->next_action ?: 'Follow up: '.$activity->title(), $activity->user, $activity);
+            // Talking to a lead again also reopens one that was lost.
+            if ($this instanceof Lead && in_array($activity->type, ActivityType::contacts(), true)) {
+                $this->update(['stage' => $this->stage->afterTalking()]);
             }
 
             return $activity;

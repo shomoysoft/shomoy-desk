@@ -5,7 +5,7 @@ namespace App\Policies;
 use App\Models\Question;
 use App\Models\User;
 
-/** Admins keep the question bank. Everyone who works on leads can pick from it on the lead itself. */
+/** Admins keep the question bank. Everyone who works on leads sees it during a call. */
 class QuestionPolicy
 {
     public function viewAny(User $user): bool

@@ -95,30 +95,26 @@ class DemoSeeder extends Seeder
             'source' => LeadSource::Facebook,
             'interest' => 'Inventory software',
         ]);
-        $hasan->planFollowUp(today());
+        $hasan->planSchedule(ActivityType::Call, now()->addHours(3)->startOfHour());
 
         $sultana = Lead::create([
             'name' => 'Ms. Sultana',
             'phone' => '01900000000',
             'source' => LeadSource::Referral,
-            'interest' => 'AI Automation',
+            'interest' => 'Management Software, AI Automation',
             'business_name' => 'Sultana Fashion',
             'business_type' => 'Clothing shop',
         ]);
-        $sultana->logContact(
-            ActivityType::Call,
-            'Runs two clothing shops and writes every sale in a khata.',
-            today()->addDays(2),
-            clientNotes: 'Worried that the staff cannot use a computer.',
-            nextAction: 'Send a demo video on WhatsApp',
-        );
+        $sultana->recordInteraction([
+            'type' => ActivityType::Call,
+            'subject' => 'First call about shop software',
+            'description' => "Runs two clothing shops and writes every sale in a khata.\nWorried that the staff cannot use a computer.",
+        ]);
+        $sultana->planSchedule(ActivityType::OnlineMeeting, today()->addDays(2)->setTime(15, 0), 'Show the demo');
         $sultana->update([
             'business_overview' => 'Sells clothes from 2 shops with 5 staff.',
-            'current_process' => 'Every sale is written in a khata.',
-            'problems' => 'Stock does not match between shops, and dues are forgotten.',
-            'solution_needed' => 'Simple shop software that works on a phone.',
-            'required_features' => "• Stock per branch\n• Sales and due tracking\n• Daily sales report",
+            'solution_needed' => 'Simple shop software that works on a phone, with stock per branch and due tracking.',
+            'budget' => '50,000–80,000',
         ]);
-        $sultana->requestDocuments(['Cash memo', 'Stock register']);
     }
 }

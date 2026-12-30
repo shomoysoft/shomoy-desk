@@ -9,10 +9,10 @@ Internal project & finance manager for Shomoysoft. Every project is a central re
 | Area | What it does |
 |---|---|
 | **Dashboard** | Projects / active / completed, total value, received, outstanding & overdue, 12-month revenue chart, payments due, recent projects |
-| **Leads** | The CRM. A lead profile with tabs for Overview, Contacts, Interactions, Tasks, Requirements, Documents and Proposals. Every call, chat or meeting is recorded with the people involved, the next action and follow-up date. Statuses: New Lead → Contacted → Interested → Meeting Scheduled → Requirements Collected → Proposal Sent → Negotiation → Won / Lost, or Follow-up Later. *Convert to client* creates the project, reuses a matching client, and keeps all contacts, interactions, tasks, requirements and documents |
-| **Tasks** | What needs to happen next, for whom and by when. Added on the profile of a lead or client, assigned to a team member, and listed as to do, overdue, upcoming and completed |
+| **Leads** | Potential clients, each with the services they want. A lead is *Not Contacted*, *Contacted* or *Upcoming*; this follows from its history and is never set by hand. The lead page holds the business and contact information, the answers they gave, one history of conversations and planned contacts, and the client documents. *Start call* opens the question bank next to the lead and saves every answer as it is typed. *Convert to client* creates the project, reuses a matching client, and keeps contacts, history and documents |
 | **Call Guide** | Habits and questions to check before and after a call |
-| **Clients** | The same profile for a client: contacts, interactions, tasks and requirements, with all projects, payment history, documents and timeline |
+| **Question Bank** | The questions that are open during every call (admins) |
+| **Clients** | Contacts, conversations and planned contacts of a client, with all projects, payment history, documents and timeline |
 | **Projects** | `PRJ-2026-001` IDs, status pipeline (Lead → Proposal Sent → Approved → Payment Pending → In Progress → Review → Completed / Cancelled), value / received / outstanding, assignee & team |
 | **Proposals & Quotations** | Line items, discount, scope, timeline, payment terms → `SS-PROP-2026-001.pdf`. Marking *Sent* / *Accepted* moves the project forward automatically |
 | **Payment Requests** | Proforma invoices per stage (e.g. 50% commencement) → `SS-PI-2026-001.pdf`, with bank / bKash details. Status updates itself as payments arrive; overdue ones are flagged |
@@ -24,7 +24,7 @@ Internal project & finance manager for Shomoysoft. Every project is a central re
 
 ## Typical flow
 
-Starting from a lead: **Leads → Quick add**, then **Add interaction** after every contact and fill in **Requirements** as you learn more, then **Convert to client** and continue from step 3.
+Starting from a lead: **Leads → Add lead**, then **Start call**: write the answers and the date of the next contact. Then **More → Convert to client** and continue from step 3.
 
 1. **Clients → New client** (or create the client from inside the project form).
 2. **Projects → New project**, set the value.

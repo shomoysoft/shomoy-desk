@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\ActivityType;
 use App\Enums\DocumentCategory;
 use App\Enums\PermissionSection;
 use App\Enums\ProjectStatus;
@@ -14,6 +15,7 @@ use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Leads\Pages\EditLead;
 use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
 use App\Filament\Resources\PaymentRequests\Pages\CreatePaymentRequest;
 use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
@@ -38,6 +40,7 @@ use App\Filament\Widgets\PaymentsDue;
 use App\Filament\Widgets\RecentProjects;
 use App\Filament\Widgets\RevenueChart;
 use App\Filament\Widgets\StatsOverview;
+use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Document;
 use App\Models\Lead;
@@ -187,7 +190,7 @@ class RolePermissionTest extends TestCase
             ->assertDontSee('৳')->assertDontSee('Payment history');
 
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
-            ->assertActionVisible('addInteraction')
+            ->assertActionVisible('call')
             ->assertActionHidden('convert')
             ->assertDontSee('Proposals');
     }
@@ -218,11 +221,13 @@ class RolePermissionTest extends TestCase
         Client::query()->update(['assigned_to' => auth()->id()]);
 
         Livewire::test(ViewLead::class, ['record' => Lead::first()->getRouteKey()])
-            ->assertActionHidden('addInteraction')
-            ->assertActionHidden('changeStatus')
-            ->assertActionHidden('uploadFiles')
+            ->assertActionHidden('call')
+            ->assertActionHidden('planSchedule')
             ->assertActionHidden('convert')
             ->assertActionHidden('edit');
+
+        Livewire::test(FilesRelationManager::class, ['ownerRecord' => Lead::first(), 'pageClass' => ViewLead::class])
+            ->assertActionHidden(TestAction::make('uploadFiles')->table());
 
         Livewire::test(ViewProject::class, ['record' => $project->getRouteKey()])
             ->assertActionHidden('recordProjectPayment')
@@ -316,7 +321,8 @@ class RolePermissionTest extends TestCase
     public function test_employees_reach_only_the_leads_assigned_to_them(): void
     {
         [$other, $own] = Lead::orderBy('id')->get()->all();
-        Lead::all()->each->planFollowUp(today());
+        Activity::query()->planned()->delete();
+        [$otherPlan, $ownPlan] = collect([$other, $own])->map(fn (Lead $lead) => $lead->planSchedule(ActivityType::Call, now()->addDay()))->all();
         Storage::disk(Document::DISK)->put('leads/memo.jpg', 'x');
         $other->attachFiles(['leads/memo.jpg' => 'others-memo.jpg']);
         $otherFile = $other->documents()->sole();
@@ -328,9 +334,9 @@ class RolePermissionTest extends TestCase
         Livewire::test(ListLeads::class)
             ->assertCanSeeTableRecords([$own])->assertCanNotSeeTableRecords([$other])
             ->assertActionHidden(TestAction::make('assign')->table()->bulk());
-        Livewire::test(FollowUps::class)->assertCanSeeTableRecords([$own])->assertCanNotSeeTableRecords([$other]);
-        Livewire::test(LeadStats::class)->assertSeeInOrder(['Total leads', '1', 'New leads'])->assertSee('1 due today');
-        $this->assertSame('1', LeadResource::getNavigationBadge());
+        Livewire::test(FollowUps::class)->assertCanSeeTableRecords([$ownPlan])->assertCanNotSeeTableRecords([$otherPlan]);
+        Livewire::test(LeadStats::class)->assertSeeInOrder(['Total leads', '1', 'Not Contacted']);
+        $this->assertFalse($user->can('update', $otherPlan));
         $this->assertSame([$own->label()], LeadResource::getGlobalSearchResults('0')->pluck('title')->all());
 
         $this->get(LeadResource::getUrl('view', ['record' => $own]))->assertOk();
@@ -348,7 +354,7 @@ class RolePermissionTest extends TestCase
     {
         $permissions = ['leads' => ['view', 'edit']];
         $owner = $this->signInWith($permissions);
-        $lead = Lead::factory()->withFollowUp(today())->create();
+        $lead = Lead::factory()->withFollowUp(now()->addDay())->create();
         $colleague = User::factory()->withPermissions($permissions)->create();
         $withoutLeads = User::factory()->withPermissions(['clients' => ['view']])->create();
         $view = fn () => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()]);
@@ -361,41 +367,37 @@ class RolePermissionTest extends TestCase
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertSee($owner->name);
         Livewire::test(ListLeads::class)->assertCanSeeTableRecords([$lead])
             ->filterTable('mine')->assertCanNotSeeTableRecords([$lead]);
-        $view()->assertActionVisible('addInteraction')->assertActionHidden('handOver')->assertActionHidden('share');
-        $this->assertTrue($colleague->can('update', $lead->tasks()->sole()));
+        $view()->assertActionVisible('call')->assertActionHidden('handOver')->assertActionHidden('share');
+        $this->assertTrue($colleague->can('update', $lead->activities()->planned()->sole()));
 
         $this->actingAs($owner);
         $view()->callAction('share', data: ['participant_ids' => []])->assertHasNoFormErrors();
         $this->actingAs($colleague)->get(LeadResource::getUrl('view', ['record' => $lead]))->assertNotFound();
     }
 
-    public function test_handing_over_a_lead_moves_access_and_open_tasks_and_leaves_a_note(): void
+    public function test_handing_over_a_lead_moves_access_and_leaves_a_note(): void
     {
         $permissions = ['leads' => ['view', 'edit']];
         $owner = $this->signInWith($permissions);
-        [$next, $helper] = User::factory()->count(2)->withPermissions($permissions)->create()->all();
+        $next = User::factory()->withPermissions($permissions)->create();
         $lead = Lead::factory()->create();
         $lead->participants()->attach($next);
-        $open = $lead->planFollowUp(today(), assignee: $owner);
-        $helpersTask = $lead->planFollowUp(today(), assignee: $helper);
         $handOver = fn (User $to, array $data) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
             ->callAction('handOver', data: ['assigned_to' => $to->id, ...$data]);
 
         $handOver($next, ['note' => ''])->assertHasFormErrors(['note' => 'required']);
-        $handOver($next, ['note' => 'Demo done, wants a price', 'move_tasks' => true])
+        $handOver($next, ['note' => 'Demo done, wants a price'])
             ->assertHasNoFormErrors()
             ->assertRedirect(LeadResource::getUrl('index'));
 
         $this->assertSame($next->id, $lead->refresh()->assigned_to);
-        $this->assertSame([$next->id, $helper->id], [$open->refresh()->assigned_to, $helpersTask->refresh()->assigned_to]);
         $note = $lead->communications()->sole();
         $this->assertSame(["Handed over from {$owner->name} to {$next->name}", 'Demo done, wants a price', $owner->id], [$note->subject, $note->description, $note->user_id]);
         $this->assertSame(0, $lead->participants()->count());
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertNotFound();
 
         $this->actingAs($next);
-        $handOver($owner, ['note' => 'Back to you', 'move_tasks' => false, 'keep_access' => true])->assertHasNoFormErrors()->assertNoRedirect();
-        $this->assertSame($next->id, $open->refresh()->assigned_to);
+        $handOver($owner, ['note' => 'Back to you', 'keep_access' => true])->assertHasNoFormErrors()->assertNoRedirect();
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertSee('Shared with');
     }
 

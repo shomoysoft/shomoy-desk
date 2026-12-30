@@ -3,10 +3,10 @@
 namespace App\Models;
 
 use App\Enums\ActivityType;
-use App\Enums\DocumentCategory;
 use App\Enums\InteractionDirection;
 use App\Enums\PermissionSection;
-use App\Enums\TaskStatus;
+use App\Enums\ScheduleKind;
+use App\Enums\ScheduleStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,10 +17,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** One entry in a lead, client or project timeline. The entries people write themselves are the interactions. */
+/**
+ * One entry in a lead, client or project timeline.
+ *
+ * The entries people write themselves are the interactions. An entry with is_planned is a schedule: a planned
+ * contact with a status. It never counts as an interaction, also not after it is completed. Its note
+ * is in "agenda", and its type is the way to get in touch.
+ */
 #[Fillable([
-    'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'is_planned', 'direction', 'subject', 'agenda', 'description', 'client_notes', 'our_questions',
-    'decisions', 'next_action', 'follow_up_date', 'happened_at',
+    'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'is_planned', 'schedule_kind', 'schedule_status', 'direction', 'subject', 'agenda',
+    'description', 'client_notes', 'our_questions', 'decisions', 'next_action', 'follow_up_date', 'happened_at',
 ])]
 class Activity extends Model
 {
@@ -33,6 +39,8 @@ class Activity extends Model
         return [
             'type' => ActivityType::class,
             'is_planned' => 'boolean',
+            'schedule_kind' => ScheduleKind::class,
+            'schedule_status' => ScheduleStatus::class,
             'direction' => InteractionDirection::class,
             'happened_at' => 'datetime',
             'follow_up_date' => 'date',
@@ -76,26 +84,18 @@ class Activity extends Model
         return $this->hasMany(Document::class);
     }
 
-    /** The follow-up tasks that came out of the conversation. */
-    public function tasks(): HasMany
-    {
-        return $this->hasMany(Task::class);
-    }
-
-    /** The open tasks that remind of a planned meeting: those due when it starts. */
-    public function reminders(): HasMany
-    {
-        return $this->tasks()->open()->where('due_at', $this->happened_at);
-    }
-
-    /** @param  Builder<Activity>  $query */
+    /**
+     * Planned contacts that still have to be completed, also when their time has passed.
+     *
+     * @param  Builder<Activity>  $query
+     */
     public function scopePlanned(Builder $query): void
     {
-        $query->where('is_planned', true);
+        $query->where('is_planned', true)->where('schedule_status', ScheduleStatus::Planned);
     }
 
     /**
-     * Leaves out meetings that are only planned.
+     * Leaves out all schedules.
      *
      * @param  Builder<Activity>  $query
      */
@@ -104,59 +104,82 @@ class Activity extends Model
         $query->where('is_planned', false);
     }
 
-    /** Where a meeting stands until its result is recorded. */
-    public function plannedStatus(): ?string
+    /**
+     * Interactions in which we were in touch with the lead or client. An internal note is not one.
+     *
+     * @param  Builder<Activity>  $query
+     */
+    public function scopeContact(Builder $query): void
     {
-        return match (true) {
-            ! $this->is_planned => null,
-            $this->happened_at->isFuture() => 'Planned',
-            default => 'Result missing',
-        };
+        $query->held()->whereIn('type', ActivityType::contacts());
     }
 
-    /** When a planned meeting took place, as far as we know: a result cannot lie in the future. */
-    public function heldAt(): CarbonInterface
+    /**
+     * Entries of the leads and clients this user can open.
+     *
+     * @param  Builder<Activity>  $query
+     */
+    public function scopeOfBusinessesVisibleTo(Builder $query, User $user): void
     {
-        return $this->happened_at->isFuture() ? now() : $this->happened_at;
-    }
+        $query->where(function (Builder $q) use ($user) {
+            $q->whereRaw('1 = 0');
 
-    /** Take a planned meeting off the list, with its reminder. The timeline remembers that it was planned. */
-    public function cancelMeeting(): void
-    {
-        DB::transaction(function () {
-            $this->reminders()->get()->each->update(['status' => TaskStatus::Cancelled]);
-
-            static::log(
-                "Meeting cancelled: {$this->title()} (planned for {$this->happened_at->format('d M Y, h:i A')})",
-                project: $this->project,
-                client: $this->client,
-                lead: $this->lead,
-            );
-
-            $this->delete();
+            foreach (['lead' => PermissionSection::Leads, 'client' => PermissionSection::Clients] as $relation => $section) {
+                if ($user->hasPermission($section)) {
+                    $q->orWhereHas($relation, fn (Builder $business) => $business->visibleTo($user));
+                }
+            }
         });
     }
 
-    /** The subject, or the start of the notes when it was left empty. */
-    public function title(): string
+    public function isPending(): bool
     {
-        return $this->subject ?: Str::limit(Str::squish($this->description), 80);
+        return $this->is_planned && $this->schedule_status === ScheduleStatus::Planned;
     }
 
-    /** @param  array<string, string>  $files  Path on the private disk => original file name */
-    public function attachFiles(array $files): void
+    /** Complete or cancel it. What was discussed is a separate interaction, written by the user. */
+    public function closeSchedule(ScheduleStatus $status): void
     {
-        foreach ($files as $path => $name) {
-            $this->attachments()->create([
-                'client_id' => $this->client_id,
-                'project_id' => $this->project_id,
-                'lead_id' => $this->lead_id,
-                'category' => DocumentCategory::ClientFile,
-                'title' => mb_substr(pathinfo($name, PATHINFO_FILENAME), 0, 255),
-                'file_path' => $path,
-                'file_name' => $name,
-            ]);
-        }
+        // Someone else may have closed it meanwhile; that stays.
+        static::query()->planned()->whereKey($this->getKey())->update(['schedule_status' => $status]);
+        $this->refresh();
+    }
+
+    /** Change the plan. The timeline remembers the earlier date. */
+    public function reschedule(ActivityType $method, CarbonInterface $at, ?string $note = null): void
+    {
+        DB::transaction(function () use ($method, $at, $note) {
+            $schedule = static::query()->planned()->lockForUpdate()->find($this->getKey());
+
+            if (! $schedule) {
+                return;
+            }
+
+            $before = $schedule->happened_at;
+            $schedule->update(['schedule_kind' => ScheduleKind::forMethod($method), 'type' => $method, 'happened_at' => $at, 'agenda' => $note]);
+
+            if (! $before->equalTo($at)) {
+                static::log(
+                    "{$schedule->title()} moved from {$before->format('d M Y, h:i A')} to {$at->format('d M Y, h:i A')}",
+                    project: $schedule->project,
+                    client: $schedule->client,
+                    lead: $schedule->lead,
+                );
+            }
+        });
+
+        $this->refresh();
+    }
+
+    /** The title. When it was left empty, the way of contact of a plan or the start of the notes. */
+    public function title(): string
+    {
+        return match (true) {
+            filled($this->subject) => $this->subject,
+            // A plan that was a task before has no way of contact.
+            $this->is_planned => $this->type->methodLabel() ? $this->type->getLabel() : 'Planned contact',
+            default => Str::limit(Str::squish($this->description), 80),
+        };
     }
 
     /**
@@ -188,7 +211,8 @@ class Activity extends Model
     public function outcome(): ?string
     {
         return implode(' · ', array_filter([
-            $this->plannedStatus(),
+            $this->schedule_status?->getLabel(),
+            $this->is_planned ? $this->agenda : null,
             $this->client_notes ? "Client: {$this->client_notes}" : null,
             $this->decisions ? "Agreed: {$this->decisions}" : null,
             $this->next_action ? "Next: {$this->next_action}" : null,
@@ -217,14 +241,6 @@ class Activity extends Model
 
     protected static function booted(): void
     {
-        // The reminder moves along with the meeting.
-        static::updated(function (Activity $activity) {
-            if ($activity->is_planned && $activity->wasChanged('happened_at')) {
-                $activity->tasks()->open()->where('due_at', $activity->getOriginal('happened_at'))->get()
-                    ->each->update(['due_at' => $activity->happened_at]);
-            }
-        });
-
         static::creating(function (Activity $activity) {
             $activity->happened_at ??= now();
             $activity->user_id ??= auth()->id();

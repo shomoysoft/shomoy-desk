@@ -54,7 +54,7 @@ class LeadConverter
                     'company_name' => $data['company_name'],
                     'business_type' => $current->business_type,
                     'website' => $current->website,
-                    'contact_person' => $current->name,
+                    'contact_person' => $current->name ?: null,
                     'designation' => $current->primaryContact?->designation,
                     'phone' => $current->phone ?: null,
                     'email' => $current->email,

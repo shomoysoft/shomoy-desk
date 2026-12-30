@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\ActivityType;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Models\Lead;
@@ -22,9 +23,16 @@ class LeadFactory extends Factory
         ];
     }
 
-    public function withFollowUp(CarbonInterface $date): static
+    public function withFollowUp(CarbonInterface $at): static
     {
-        return $this->afterCreating(fn (Lead $lead) => $lead->planFollowUp($date, assignee: $lead->assignee));
+        return $this->afterCreating(fn (Lead $lead) => $lead->planSchedule(ActivityType::Call, $at));
+    }
+
+    public function contacted(): static
+    {
+        return $this->afterCreating(fn (Lead $lead) => $lead->recordInteraction([
+            'type' => ActivityType::Call, 'subject' => 'First call', 'description' => 'Talked', 'happened_at' => now()->subDay(),
+        ]));
     }
 
     public function withRequirements(): static

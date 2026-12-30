@@ -127,7 +127,7 @@ class ClientResource extends Resource
                     ->persistTabInQueryString()
                     ->tabs([
                         Tab::make('Overview')->icon(Heroicon::OutlinedBuildingOffice2)->columns(['lg' => 3])->schema(static::overview()),
-                        ...BusinessProfile::tabs(ViewClient::class, [static::firstConversations()]),
+                        ...BusinessProfile::tabs(ViewClient::class),
                         $tab('Documents', Heroicon::OutlinedPaperClip, DocumentsRelationManager::class)
                             ->badge(fn (Client $record) => DocumentsRelationManager::getBadge($record, ViewClient::class)),
                         $tab('Projects', Heroicon::OutlinedBriefcase, ProjectsRelationManager::class),
@@ -153,6 +153,7 @@ class ClientResource extends Resource
                     ]),
                 BusinessProfile::primaryContact(),
                 BusinessProfile::recentInteractions(),
+                static::firstConversations(),
             ])->columnSpan(['lg' => 2]),
             Group::make([
                 Section::make('Status')->schema([
@@ -192,11 +193,13 @@ class ClientResource extends Resource
 
         return Section::make('From the lead')
             ->collapsible()
-            ->visible(fn (Client $record) => $leads($record)->isNotEmpty())
+            ->visible(fn (Client $record) => $leads($record)->isNotEmpty() || $record->requirements()->exists())
             ->schema([
+                BusinessProfile::earlierRequirements(),
                 BusinessProfile::longText('lead_requirements', 'Business requirements')->state($summary)
                     ->visible(fn (Client $record) => filled($summary($record))),
-                RepeatableEntry::make('from_leads')->label('Questions and answers are on the lead')->contained(false)
+                RepeatableEntry::make('from_leads')->label('More is on the lead')->contained(false)
+                    ->visible(fn (Client $record) => $leads($record)->isNotEmpty())
                     ->state($leads)
                     ->schema([
                         TextEntry::make('name')->hiddenLabel()->color('primary')->icon(Heroicon::OutlinedArrowTopRightOnSquare)

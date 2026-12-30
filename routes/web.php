@@ -3,8 +3,9 @@
 use App\Http\Controllers\DocumentController;
 use Illuminate\Support\Facades\Route;
 
-// The tasks page was called activities at first.
-Route::redirect('/activities', '/tasks');
+// Earlier addresses of the tasks page. Meetings and follow-ups are on the dashboard now.
+Route::redirect('/activities', '/');
+Route::redirect('/tasks', '/');
 
 // The Filament panel is served from the site root, so its DocumentResource owns
 // /documents/*. File routes live under /files to avoid clashing with it.

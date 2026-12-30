@@ -54,7 +54,7 @@ class ProposalsRelationManager extends RelationManager
         return match (true) {
             $lead->isConverted() && $lead->project?->isVisibleTo($user) && $user->can('create', Proposal::class) => 'The features they asked for are filled in as the scope.',
             $lead->isConverted() => 'You do not have access to create proposals for this project. Ask an admin.',
-            $lead->stage === LeadStage::Lost => 'This lead is marked as lost. Change its status first, then convert it to a client to create proposals.',
+            $lead->stage === LeadStage::Lost => 'This lead is marked as lost. Add an interaction to reopen it, then convert it to a client to create proposals.',
             ! LeadActions::canConvert($lead) => 'Price offers for this lead are listed here. Ask an admin to convert the lead to a client first.',
             default => 'Price offers for this lead are listed here. Convert the lead to a client first, because a proposal belongs to a project.',
         };

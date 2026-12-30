@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Clients\Pages;
 
 use App\Filament\Actions\InteractionActions;
+use App\Filament\Actions\ScheduleActions;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\Project;
@@ -22,19 +23,19 @@ class ViewClient extends ViewRecord
         return $this->getRecord()->company_name;
     }
 
-    /** Status and next follow-up stay visible on every tab. */
+    /** Status and next contact stay visible on every tab. */
     public function getSubheading(): string
     {
-        $next = $this->getRecord()->nextFollowUpAt();
+        $next = $this->getRecord()->nextScheduleAt();
 
-        return $this->getRecord()->status->getLabel().' client'
-            .($next ? ' · '.($next->isPast() ? 'Overdue since ' : 'Follow-up ').$next->format('d M Y') : '');
+        return $this->getRecord()->status->getLabel().' client'.($next ? ' · Next contact '.$next->format('d M Y, h:i A') : '');
     }
 
     protected function getHeaderActions(): array
     {
         return [
-            InteractionActions::add()->after(fn () => $this->dispatch('profile-updated')),
+            InteractionActions::add(),
+            ScheduleActions::plan(),
             Action::make('newProject')
                 ->authorize(fn () => auth()->user()->can('create', Project::class))
                 ->label('New project')

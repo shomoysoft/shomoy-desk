@@ -3,12 +3,13 @@
 namespace App\Filament\Resources\Questions;
 
 use App\Enums\QuestionCategory;
-use App\Filament\Forms\QuestionFields;
 use App\Filament\Resources\Questions\Pages\ManageQuestions;
 use App\Models\Question;
 use BackedEnum;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -19,7 +20,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use UnitEnum;
 
-/** The question bank: reusable discovery questions, kept by admins. */
+/** The question bank: what to ask during a call, kept by admins. */
 class QuestionResource extends Resource
 {
     protected static ?string $model = Question::class;
@@ -37,8 +38,10 @@ class QuestionResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(1)->components([
-            ...QuestionFields::question(),
-            Toggle::make('is_active')->label('Active')->default(true)->helperText('Only active questions can be added to a lead.'),
+            Textarea::make('text')->label('Question')->placeholder('e.g. How do you calculate waste?')->required()->rows(2)->maxLength(2000),
+            Select::make('category')->options(QuestionCategory::class)->default(QuestionCategory::General)->required()->native(false),
+            Textarea::make('purpose')->label('Hint for the caller')->placeholder('Optional, shown under the question')->rows(2)->maxLength(2000),
+            Toggle::make('is_active')->label('Active')->default(true)->helperText('Only active questions show during a call.'),
         ]);
     }
 
