@@ -186,8 +186,44 @@ class ScheduleTest extends TestCase
             ->assertCanSeeTableRecords([$meeting, $lead->communications()->held()->sole()], inOrder: true)
             ->assertSeeInOrder(['Meeting', 'Planned', 'Google Meet', 'Show stock', 'Phone Call', 'First call', 'Talked'])
             ->assertSee('planned-row')
-            ->assertActionHidden(TestAction::make('edit')->table($meeting))
-            ->assertActionHidden(TestAction::make('delete')->table($meeting));
+            ->assertActionHidden(TestAction::make('edit')->table($meeting));
+    }
+
+    public function test_people_can_delete_the_meetings_they_created(): void
+    {
+        $lead = Lead::factory()->create();
+        $planned = $this->meeting($lead);
+        $cancelled = $this->meeting($lead);
+        $cancelled->closeSchedule(ScheduleStatus::Cancelled);
+        $done = $this->meeting($lead);
+        $done->completeWithNotes(ActivityType::Call, 'Talked');
+        $onDashboard = $this->meeting($lead);
+
+        foreach ([$planned, $cancelled, $done] as $meeting) {
+            $this->history($lead)->callAction(TestAction::make('delete')->table($meeting))->assertDispatched('profile-updated');
+            $this->assertModelMissing($meeting);
+        }
+
+        Livewire::test(FollowUps::class)->callAction(TestAction::make('delete')->table($onDashboard));
+        $this->assertModelMissing($onDashboard);
+        $this->assertSame(0, Lead::upcoming()->count());
+    }
+
+    public function test_deleting_a_meeting_of_a_colleague_needs_the_delete_permission(): void
+    {
+        $lead = Lead::factory()->create();
+        $meeting = $this->meeting($lead);
+        $delete = TestAction::make('delete')->table($meeting);
+
+        foreach (['edit' => false, 'delete' => true] as $permission => $allowed) {
+            $colleague = User::factory()->withPermissions(['leads' => ['view', $permission]])->create();
+            $lead->participants()->attach($colleague);
+            $this->actingAs($colleague);
+
+            $allowed
+                ? $this->history($lead)->assertActionVisible($delete)
+                : $this->history($lead)->assertActionHidden($delete);
+        }
     }
 
     public function test_viewers_cannot_change_schedules(): void
@@ -202,7 +238,7 @@ class ScheduleTest extends TestCase
         Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])->assertActionHidden('planSchedule');
         $dashboard = Livewire::test(FollowUps::class)->assertCanSeeTableRecords([$meeting]);
 
-        foreach (['completeSchedule', 'reschedule', 'cancelSchedule'] as $action) {
+        foreach (['completeSchedule', 'reschedule', 'cancelSchedule', 'delete'] as $action) {
             $history->assertActionHidden(TestAction::make($action)->table($meeting));
             $dashboard->assertActionHidden(TestAction::make($action)->table($meeting));
         }

@@ -11,7 +11,6 @@ use App\Models\Client;
 use App\Models\Contact;
 use App\Models\Document;
 use App\Models\Lead;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -111,9 +110,8 @@ class InteractionsRelationManager extends RelationManager
                 EditAction::make()->iconButton()->visible($isInteraction)
                     ->schema(fn (Activity $record) => [Grid::make(2)->schema(BusinessFields::interaction($record))])
                     ->after(fn () => $this->dispatch('profile-updated')),
-                DeleteAction::make()->iconButton()->visible($isInteraction)
-                    ->modalDescription('Only delete what was added by mistake. Attachments stay under the documents.')
-                    ->after(fn () => $this->dispatch('profile-updated')),
+                ScheduleActions::delete()->iconButton()->tooltip('Delete')
+                    ->visible(fn (Activity $record) => $record->is_planned || $isInteraction($record)),
             ])
             ->paginated([10, 25, 50]);
     }

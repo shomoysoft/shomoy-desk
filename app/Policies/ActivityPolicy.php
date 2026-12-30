@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\ActivityType;
 use App\Enums\PermissionSection;
 use App\Models\Activity;
 use App\Models\User;
@@ -31,9 +32,13 @@ class ActivityPolicy
         return $this->allows($user, $activity, 'edit');
     }
 
+    /** What somebody scheduled or wrote themselves can be deleted with edit access. */
     public function delete(User $user, Activity $activity): bool
     {
-        return $this->allows($user, $activity, 'delete');
+        $isOwn = $activity->user_id === $user->id
+            && ($activity->is_planned || array_key_exists($activity->type->value, ActivityType::manual()));
+
+        return $this->allows($user, $activity, 'delete') || ($isOwn && $this->update($user, $activity));
     }
 
     public function deleteAny(User $user): bool

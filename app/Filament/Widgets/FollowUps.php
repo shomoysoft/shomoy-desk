@@ -59,6 +59,7 @@ class FollowUps extends TableWidget
                 ScheduleActions::complete()->iconButton()->tooltip('Write notes'),
                 ScheduleActions::reschedule()->iconButton()->tooltip('Reschedule'),
                 ScheduleActions::cancel()->iconButton()->tooltip('Cancel'),
+                ScheduleActions::delete()->iconButton()->tooltip('Delete'),
             ]);
     }
 

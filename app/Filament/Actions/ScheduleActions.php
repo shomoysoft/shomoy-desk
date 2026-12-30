@@ -9,6 +9,7 @@ use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -80,6 +81,18 @@ class ScheduleActions
 
                 Notification::make()->title("{$record->title()}: {$record->schedule_status?->getLabel()}")->success()->send();
             })
+            ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
+    }
+
+    /** Also for a meeting that took place, together with its notes. */
+    public static function delete(): DeleteAction
+    {
+        return DeleteAction::make()
+            ->authorize('delete')
+            ->modalHeading(fn (Activity $record) => $record->is_planned ? 'Delete this meeting?' : 'Delete this entry and its notes?')
+            ->modalDescription(fn (Activity $record) => $record->is_planned
+                ? 'It is removed completely. If it was called off, "Cancel" keeps it in the list instead.'
+                : 'It is removed completely. Attachments stay under the documents.')
             ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }
 

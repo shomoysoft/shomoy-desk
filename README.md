@@ -19,7 +19,7 @@ Internal project & finance manager for Shomoysoft. Every project is a central re
 | **Payments & Receipts** | Bank transfer, cash, bKash, Nagad, cheque, other + reference no. Each payment generates a money receipt `SS-RCPT-2026-001.pdf` with amount in words |
 | **Documents** | Generated PDFs + uploads (agreements, logos, content…), stored privately per project under `storage/app/private/projects/{PRJ-code}/` |
 | **Timeline** | Automatic log of every event (status changes, PDFs, payments) plus manual notes, meetings and calls |
-| **Users & roles** | *Admin*: everything. *Staff*: create & edit, but cannot delete records or manage users / settings |
+| **Users & roles** | *Admin*: everything. *Staff*: create & edit, but cannot delete records (except meetings and notes they added) or manage users / settings |
 | **Settings** | Company name, logo, address, bank & mobile banking details, signatory, default terms — printed on every PDF |
 
 ## Typical flow
