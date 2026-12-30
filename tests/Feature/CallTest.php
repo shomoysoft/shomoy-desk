@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\ActivityType;
-use App\Enums\LeadCategory;
+use App\Enums\LeadStage;
 use App\Enums\QuestionStatus;
 use App\Enums\ScheduleStatus;
 use App\Filament\Resources\Leads\LeadResource;
@@ -56,7 +56,7 @@ class CallTest extends TestCase
         $call = $this->callPage($lead)->set($field, 'In KG')->assertSee('Saved');
         $asked = $lead->questions()->sole();
         $this->assertSame([$question->text, QuestionStatus::Answered, 'In KG'], [$asked->text, $asked->status, $asked->answers()->sole()->answer]);
-        $this->assertSame(LeadCategory::NotContacted, $lead->fresh()->category());
+        $this->assertSame(LeadStage::New, $lead->fresh()->stage);
 
         // Correcting it during the same call does not make a second answer.
         $call->set($field, 'In KG and sheets')->call('finish')->assertHasNoFormErrors()
@@ -66,7 +66,7 @@ class CallTest extends TestCase
         $answer = $asked->answers()->sole();
         $this->assertSame(['In KG and sheets', $conversation->id], [$answer->answer, $answer->activity_id]);
         $this->assertSame([ActivityType::Call, '1 question answered'], [$conversation->type, $conversation->description]);
-        $this->assertSame(LeadCategory::Contacted, $lead->fresh()->category());
+        $this->assertSame(LeadStage::Contacted, $lead->fresh()->stage);
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertSee(['Questions and answers', 'In KG and sheets']);
     }
 

@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActivityType;
-use App\Enums\LeadCategory;
 use App\Enums\LeadStage;
 use App\Enums\PermissionSection;
 use App\Enums\ProjectStatus;
@@ -58,10 +57,10 @@ class LeadTest extends TestCase
 
         $this->get(LeadResource::getUrl('index'))->assertOk();
         $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()
-            ->assertSee(['Business information', 'Contact information', 'Karim Traders', 'Due tracking', 'First call', 'Google Meet', 'Client documents', 'Upcoming'])
+            ->assertSee(['Business information', 'Contact information', 'Karim Traders', 'Due tracking', 'First call', 'Google Meet', 'Client documents', 'Status: Contacted'])
             ->assertSee('<b>Two shops</b>')
             ->assertSee('<i>Show</i>')
-            ->assertDontSee(['Discovery', 'Business understanding', 'Requirements', 'Add task', 'Overdue', 'Documents to ask for', 'Earlier notes']);
+            ->assertDontSee(['Discovery', 'Business understanding', 'Add task', 'Overdue', 'Documents to ask for', 'Earlier notes']);
         $this->get(LeadResource::getUrl('edit', ['record' => $lead]))->assertOk();
         $this->get(CallGuide::getUrl())->assertOk()->assertSee('Never end a call without a next date');
     }
@@ -73,7 +72,7 @@ class LeadTest extends TestCase
             ->assertHasNoFormErrors();
 
         $lead = Lead::sole();
-        $this->assertSame(LeadCategory::NotContacted, $lead->category());
+        $this->assertSame(LeadStage::New, $lead->stage);
         $this->assertSame([null, null, null, 0], [$lead->business_overview, $lead->budget, $lead->deadline, $lead->communications()->count()]);
     }
 
@@ -134,7 +133,7 @@ class LeadTest extends TestCase
         $this->assertSame(array_reverse($types), $records->map(fn (Activity $record) => $record->type->value)->all());
         $this->assertSame(['Title other', 'Notes other', auth()->id()], [$records[0]->subject, $records[0]->description, $records[0]->user_id]);
         $this->assertTrue($records[0]->happened_at->equalTo(now()->subDays(5)->startOfMinute()));
-        $this->assertSame(LeadCategory::Contacted, $lead->category());
+        $this->assertSame(LeadStage::Contacted, $lead->refresh()->stage);
         Livewire::test(InteractionsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
             ->assertCanSeeTableRecords($records, inOrder: true);
     }
@@ -150,36 +149,93 @@ class LeadTest extends TestCase
         $this->assertSame(0, $lead->communications()->count());
     }
 
-    public function test_the_category_follows_from_interactions_and_schedules(): void
+    public function test_the_status_is_changed_in_the_list(): void
+    {
+        [$lead, $other] = Lead::factory()->count(2)->create()->all();
+
+        Livewire::test(ListLeads::class)->set('activeTab', 'new')
+            ->call('updateTableColumnState', 'stage', (string) $lead->id, 'interested')
+            ->assertNotified()
+            // The lead moved to another tab.
+            ->assertCanSeeTableRecords([$other])->assertCanNotSeeTableRecords([$lead])
+            ->set('activeTab', 'interested')->assertCanSeeTableRecords([$lead])->assertCanNotSeeTableRecords([$other])
+            ->call('updateTableColumnState', 'stage', (string) $lead->id, 'nonsense');
+        $this->assertSame([LeadStage::Interested, LeadStage::New], [$lead->refresh()->stage, $other->refresh()->stage]);
+        $this->assertTrue($lead->activities()->where('description', 'Lead status changed to Interested')->exists());
+
+        $list = Livewire::test(ListLeads::class)->call('updateTableColumnState', 'stage', (string) $lead->id, 'negotiation');
+        $this->assertArrayHasKey('negotiation', $list->instance()->getCachedTabs());
+        $this->assertArrayNotHasKey('interested', $list->instance()->getCachedTabs());
+        $list->assertSeeHtml("'activeTab', 'negotiation'")->assertDontSeeHtml("'activeTab', 'interested'");
+
+        $viewer = User::factory()->withPermissions(['leads' => ['view']])->create();
+        $lead->update(['assigned_to' => $viewer->id]);
+        $this->actingAs($viewer);
+        Livewire::test(ListLeads::class)->call('updateTableColumnState', 'stage', (string) $lead->id, 'won');
+        $this->assertSame(LeadStage::Negotiation, $lead->refresh()->stage);
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->assertSee('Business information')
+            ->assertActionHidden('status_won')
+            ->assertDontSeeHtml('editBusiness');
+    }
+
+    public function test_the_status_is_changed_on_the_lead_page(): void
+    {
+        $lead = Lead::factory()->contacted()->withFollowUp(now()->addDay())->create();
+        $page = Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()]);
+
+        $page->callAction('status_new')->assertDispatched('profile-updated')->assertSee('Status: Not Contacted');
+        $this->assertSame(LeadStage::New, $lead->refresh()->stage);
+        $this->assertTrue($lead->activities()->planned()->exists());
+
+        $page->callAction('status_lost', data: ['lost_reason' => 'Budget too low', 'cancel_plans' => true])->assertHasNoFormErrors();
+        $this->assertSame([LeadStage::Lost, 'Budget too low'], [$lead->refresh()->stage, $lead->lost_reason]);
+        $this->assertFalse($lead->activities()->planned()->exists());
+
+        $page->callAction('status_won');
+        $this->assertSame([LeadStage::Won, null], [$lead->refresh()->stage, $lead->lost_reason]);
+    }
+
+    public function test_each_section_of_the_lead_page_is_edited_on_its_own(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $lead = Lead::factory()->create(['name' => 'Karim', 'phone' => '01711111111', 'business_name' => 'Karim Traders', 'interest' => 'Website', 'notes' => 'Old note', 'budget' => '50,000']);
+        $colleague = User::factory()->create();
+        $edit = fn (string $section, array $data) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction(TestAction::make('edit'.ucfirst($section))->schemaComponent($section, schema: 'infolist'), data: $data);
+
+        $edit('business', ['business_type' => 'Shop', 'interest' => ['Website', 'Mobile App'], 'notes' => 'New note'])->assertHasNoFormErrors()->assertDispatched('profile-updated');
+        $this->assertSame(['Karim', '01711111111', 'Karim Traders', 'Shop', 'Website, Mobile App', 'New note', '50,000'],
+            array_values($lead->refresh()->only(['name', 'phone', 'business_name', 'business_type', 'interest', 'notes', 'budget'])));
+
+        $edit('contact', ['phone' => null])->assertHasFormErrors(['phone' => 'required_without_all']);
+        $edit('contact', ['name' => 'Rahim', 'phone' => '01722222222', 'address' => 'Mirpur'])->assertHasNoFormErrors();
+        $this->assertSame(['Rahim', '01722222222', 'Mirpur', 'Shop'], array_values($lead->refresh()->only(['name', 'phone', 'address', 'business_type'])));
+        $this->assertSame('01722222222', $lead->primaryContact->phone);
+
+        $edit('business', ['business_name' => null])->assertHasNoFormErrors();
+        // The person is the only name left now.
+        $edit('contact', ['name' => null])->assertHasFormErrors(['name' => 'required']);
+
+        $edit('status', ['stage' => 'lost', 'lost_reason' => 'Too expensive', 'source' => 'referral', 'assigned_to' => $colleague->id])->assertHasNoFormErrors();
+        $this->assertSame([LeadStage::Lost, 'Too expensive', 'referral', $colleague->id],
+            [$lead->refresh()->stage, $lead->lost_reason, $lead->source->value, $lead->assigned_to]);
+    }
+
+    public function test_upcoming_lists_every_lead_with_a_planned_contact(): void
     {
         $new = Lead::factory()->create();
-        $noted = Lead::factory()->create();
-        $noted->recordInteraction(['type' => ActivityType::Note, 'description' => 'Internal remark']);
         $contacted = Lead::factory()->contacted()->create();
         $planned = Lead::factory()->withFollowUp(now()->addDay())->create();
         $both = Lead::factory()->contacted()->withFollowUp(now()->addWeek())->create();
         // A date that has passed waits until somebody completes or moves it.
         $passed = Lead::factory()->contacted()->withFollowUp(now()->subDays(3))->create();
-        $expected = [
-            LeadCategory::NotContacted->value => [$new, $noted],
-            LeadCategory::Contacted->value => [$contacted],
-            LeadCategory::Upcoming->value => [$planned, $both, $passed],
-        ];
-        $all = collect($expected)->flatten();
+        Lead::query()->whereKey([$contacted->id, $both->id, $passed->id])->update(['stage' => LeadStage::Contacted]);
 
-        foreach ($expected as $category => $leads) {
-            Livewire::test(ListLeads::class)->assertCanSeeTableRecords($all)
-                ->set('activeTab', $category)
-                ->assertCanSeeTableRecords($leads)
-                ->assertCanNotSeeTableRecords($all->reject(fn (Lead $lead) => in_array($lead, $leads, true)));
-
-            foreach ($leads as $lead) {
-                $this->assertSame($category, $lead->fresh()->category()->value);
-            }
-        }
-
-        Livewire::test(ListLeads::class)->set('activeTab', 'upcoming')->assertCanSeeTableRecords([$passed, $planned, $both], inOrder: true);
-        Livewire::test(LeadStats::class)->assertSeeInOrder(['Total leads', '6', 'Not Contacted', '2', 'Contacted', '1', 'Upcoming', '3']);
+        Livewire::test(ListLeads::class)->set('activeTab', 'upcoming')
+            ->assertCanSeeTableRecords([$passed, $planned, $both], inOrder: true)
+            ->assertCanNotSeeTableRecords([$new, $contacted]);
+        Livewire::test(LeadStats::class)->assertSeeInOrder(['Total leads', '5', 'Not Contacted', '2', 'Contacted', '3', 'Upcoming', '3']);
     }
 
     public function test_talking_again_reopens_a_lead_that_was_lost(): void
@@ -203,7 +259,7 @@ class LeadTest extends TestCase
             ->assertTableColumnHasDescription('name', '01711111111', $lead)
             ->assertTableColumnStateSet('interest', ['Mobile App', 'Website'], $lead)
             ->assertSee('Service they need')
-            ->assertTableColumnStateSet('category', LeadCategory::Upcoming, $lead)
+            ->assertTableColumnStateSet('stage', LeadStage::New, $lead)
             ->assertSee(['Mobile App', 'Website', $at->format('d M Y, h:i A')])
             ->assertDontSee(['Overdue', 'No next task', 'Waiting for papers'])
             ->searchTable('Website')->assertCanSeeTableRecords([$lead])

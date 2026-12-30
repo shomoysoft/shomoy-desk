@@ -4,7 +4,6 @@ namespace App\Models;
 
 use App\Enums\ActivityType;
 use App\Enums\DocumentCategory;
-use App\Enums\LeadCategory;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Enums\ProjectStatus;
@@ -157,21 +156,14 @@ class Lead extends Model
         return $user->isAdmin() || $this->assigned_to === $user->id || $this->participants->contains($user);
     }
 
-    /** @param  Builder<Lead>  $query */
-    public function scopeInCategory(Builder $query, LeadCategory $category): void
+    /** Leads with a planned contact, whatever their status is. @param  Builder<Lead>  $query */
+    public function scopeUpcoming(Builder $query): void
     {
-        $isPlanned = fn (Builder $activity) => $activity->planned();
-        $isContact = fn (Builder $activity) => $activity->contact();
-
-        match ($category) {
-            LeadCategory::Upcoming => $query->whereHas('activities', $isPlanned),
-            LeadCategory::Contacted => $query->whereDoesntHave('activities', $isPlanned)->whereHas('activities', $isContact),
-            LeadCategory::NotContacted => $query->whereDoesntHave('activities', $isPlanned)->whereDoesntHave('activities', $isContact),
-        };
+        $query->whereHas('activities', fn (Builder $activity) => $activity->planned());
     }
 
     /**
-     * Everything the category and the next date in a list need: next_schedule_at and last_contact_at.
+     * The dates a list needs: next_schedule_at and last_contact_at.
      *
      * @param  Builder<Lead>  $query
      */
@@ -181,17 +173,6 @@ class Lead extends Model
             ->withMin(['activities as next_schedule_at' => fn (Builder $activity) => $activity->planned()], 'happened_at')
             ->withMax(['activities as last_contact_at' => fn (Builder $activity) => $activity->contact()], 'happened_at')
             ->withCasts(['next_schedule_at' => 'datetime', 'last_contact_at' => 'datetime']);
-    }
-
-    public function category(): LeadCategory
-    {
-        $lastContactAt = array_key_exists('last_contact_at', $this->attributes) ? $this->last_contact_at : $this->lastContactAt();
-
-        return match (true) {
-            $this->nextSchedule !== null => LeadCategory::Upcoming,
-            $lastContactAt !== null => LeadCategory::Contacted,
-            default => LeadCategory::NotContacted,
-        };
     }
 
     /** The services they are interested in. @return array<int, string> */

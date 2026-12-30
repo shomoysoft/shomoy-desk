@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Enums\LeadCategory;
 use App\Enums\LeadStage;
 use App\Enums\ScheduleKind;
 use App\Enums\TaskStatus;
@@ -57,7 +56,7 @@ class ScheduleMigrationTest extends TestCase
         $this->assertTrue($copy->happened_at->equalTo($due));
         $this->assertSame([[$lead->primary_contact_id], [$user->id]], [$copy->contacts->modelKeys(), $copy->staff->modelKeys()]);
         $this->assertSame($client->id, $copies[$clients->id]->client_id);
-        $this->assertSame([LeadCategory::Upcoming, LeadCategory::NotContacted], [$lead->fresh()->category(), $lost->fresh()->category()]);
+        $this->assertSame([$lead->id], Lead::upcoming()->pluck('id')->all());
 
         $migration->down();
         $this->assertSame([1, count($before)], [DB::table('activities')->where('is_planned', true)->count(), Task::count()]);

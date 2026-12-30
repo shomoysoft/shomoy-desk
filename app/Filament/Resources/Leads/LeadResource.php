@@ -24,11 +24,14 @@ use App\Models\Proposal;
 use App\Models\Task;
 use BackedEnum;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -65,7 +68,7 @@ class LeadResource extends Resource
 
     public static function getGlobalSearchResultDetails(Model $record): array
     {
-        return array_filter(['Phone' => $record->phone, 'Category' => $record->category()->getLabel()]);
+        return array_filter(['Phone' => $record->phone, 'Status' => $record->stage->getLabel()]);
     }
 
     public static function getEloquentQuery(): Builder
@@ -106,6 +109,8 @@ class LeadResource extends Resource
     private static function business(): Section
     {
         return Section::make('Business information')
+            ->key('business')
+            ->headerActions([LeadActions::editBusiness()])
             ->columns(2)
             ->schema([
                 TextEntry::make('business_name')->placeholder('—')->weight('bold'),
@@ -124,8 +129,10 @@ class LeadResource extends Resource
     private static function status(): Section
     {
         return Section::make('Status')
+            ->key('status')
+            ->headerActions([LeadActions::editStatus()])
             ->schema([
-                TextEntry::make('category')->badge()->state(fn (Lead $record) => $record->category())
+                TextEntry::make('stage')->label('Status')->badge()
                     ->helperText(fn (Lead $record) => static::outcome($record)),
                 TextEntry::make('next_schedule')->label('Next contact')->weight('bold')->placeholder('Nothing planned')
                     ->state(fn (Lead $record) => $record->nextSchedule?->happened_at)->dateTime('d M Y, h:i A')
@@ -143,6 +150,8 @@ class LeadResource extends Resource
     private static function contact(): Section
     {
         return Section::make('Contact information')
+            ->key('contact')
+            ->headerActions([LeadActions::editContact()])
             ->schema([
                 TextEntry::make('name')->label('Contact person')->placeholder('—')->weight('bold')
                     ->state(fn (Lead $record) => $record->name ?: null)
@@ -186,6 +195,9 @@ class LeadResource extends Resource
     private static function answers(): Section
     {
         return Section::make('Questions and answers')
+            ->headerActions([
+                LeadActions::call()->label('Edit')->icon(Heroicon::OutlinedPencilSquare)->color('gray')->size(Size::Small),
+            ])
             ->collapsible()
             ->visible(fn (Lead $record) => $record->questions()->exists())
             ->schema([
@@ -216,7 +228,14 @@ class LeadResource extends Resource
             ->columns([
                 TextColumn::make('business_name')->label('Business / client')->searchable(['business_name', 'name'])->sortable()->weight('bold')->wrap()
                     ->state(fn (Lead $record) => $record->businessName())->limit(self::LIST_LENGTH)
+                    ->description(fn (Lead $record) => implode(' · ', array_filter([
+                        $record->assignee ? "Assigned to {$record->assignee->name}" : 'Not assigned', static::outcome($record),
+                    ])))
                     ->tooltip(fn (Lead $record) => static::fullText($record->businessName())),
+                SelectColumn::make('stage')->label('Status')->options(LeadStage::class)->selectablePlaceholder(false)->sortable()
+                    ->extraAttributes(['style' => 'min-width: 10.5rem'])
+                    ->disabled(fn (Lead $record) => ! auth()->user()->can('update', $record))
+                    ->afterStateUpdated(fn (Lead $record) => Notification::make()->title("Status changed to {$record->stage->getLabel()}")->success()->send()),
                 // Decides who in the team should call.
                 TextColumn::make('interest')->label('Service they need')->placeholder('Not known yet')
                     ->badge(fn (Lead $record) => $record->services() !== [])->color(fn (Lead $record) => $record->services() ? 'primary' : null)
@@ -228,8 +247,6 @@ class LeadResource extends Resource
                     ->state(fn (Lead $record) => $record->name ?: $record->phone ?: null)->limit(self::LIST_LENGTH)
                     ->description(fn (Lead $record) => $record->name ? $record->phone : null)
                     ->tooltip(fn (Lead $record) => static::fullText($record->name)),
-                TextColumn::make('category')->badge()->state(fn (Lead $record) => $record->category())
-                    ->description(fn (Lead $record) => static::outcome($record)),
                 TextColumn::make('next_schedule_at')->label('Next contact')->dateTime('d M Y, h:i A')->placeholder('—')->sortable()->wrap()
                     ->description(fn (Lead $record) => $record->nextSchedule ? Str::limit($record->nextSchedule->title(), 28) : null),
                 TextColumn::make('last_contact_at')->label('Last contact')->since()->placeholder('Never')->sortable()->toggleable(isToggledHiddenByDefault: true),
@@ -238,7 +255,7 @@ class LeadResource extends Resource
                     ->description(fn (Lead $record) => Str::limit(static::noteLines($record)[1] ?? '', self::LIST_LENGTH) ?: null)
                     ->tooltip(fn (Lead $record) => Str::limit(implode(' | ', static::noteLines($record)), 600) ?: null),
                 TextColumn::make('source')->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->wrap()->toggleable(),
+                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->wrap()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('created_at')->label('Added')->date('d M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
@@ -247,6 +264,7 @@ class LeadResource extends Resource
                 Filter::make('recent')->label('Updated in the last 7 days')->toggle()
                     ->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('updated_at', '>=', now()->subWeek())
                         ->orWhereHas('activities', fn (Builder $activity) => $activity->where('created_at', '>=', now()->subWeek())))),
+                SelectFilter::make('stage')->label('Status')->options(LeadStage::class)->multiple(),
                 SelectFilter::make('source')->options(LeadSource::class),
                 SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
                     ->visible(fn () => auth()->user()->isAdmin()),
@@ -267,11 +285,11 @@ class LeadResource extends Resource
         return mb_strlen($text ?? '') > self::LIST_LENGTH ? Str::limit($text, 600) : null;
     }
 
-    /** How it ended, for leads that became a client or were marked as lost earlier. */
+    /** What the status does not say: why a lead was lost, or that it became a client. */
     private static function outcome(Lead $lead): ?string
     {
         return match (true) {
-            $lead->stage === LeadStage::Lost => 'Lost'.($lead->lost_reason ? ": {$lead->lost_reason}" : ''),
+            filled($lead->lost_reason) => "Lost: {$lead->lost_reason}",
             $lead->isConverted() => 'Converted to client',
             default => null,
         };

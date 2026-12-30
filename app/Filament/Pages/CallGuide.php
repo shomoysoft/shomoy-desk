@@ -42,7 +42,7 @@ class CallGuide extends Page
             Section::make('2. Never end a call without a next date')
                 ->icon(Heroicon::OutlinedCalendarDays)
                 ->schema([
-                    Text::make('Agree the date with the client before you hang up and fill in "Next contact". The lead moves to Upcoming and shows on the dashboard.'),
+                    Text::make('Agree the date with the client before you hang up and fill in "Next contact". The lead is then listed under Upcoming and shows on the dashboard.'),
                 ]),
             Section::make('Questions to ask')
                 ->icon(Heroicon::OutlinedQuestionMarkCircle)

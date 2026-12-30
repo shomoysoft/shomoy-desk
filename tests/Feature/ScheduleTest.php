@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\ActivityType;
-use App\Enums\LeadCategory;
+use App\Enums\LeadStage;
 use App\Enums\ScheduleStatus;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Leads\Pages\ViewLead;
@@ -70,7 +70,7 @@ class ScheduleTest extends TestCase
 
         $schedule = $lead->activities()->planned()->sole();
         $this->assertSame([$kind, $type, '2027-01-12 15:30:00', $note], [$schedule->schedule_kind->value, $schedule->type, $schedule->happened_at->toDateTimeString(), $schedule->agenda]);
-        $this->assertSame(LeadCategory::Upcoming, $lead->fresh()->category());
+        $this->assertSame([$lead->id], Lead::upcoming()->pluck('id')->all());
         $this->assertNull($lead->lastContactAt());
         $this->assertSame(0, $lead->tasks()->count());
     }
@@ -95,10 +95,10 @@ class ScheduleTest extends TestCase
         $new = Lead::factory()->create();
         $contacted = Lead::factory()->contacted()->create();
 
-        foreach ([[$new, LeadCategory::NotContacted], [$contacted, LeadCategory::Contacted]] as [$lead, $category]) {
+        foreach ([[$new, LeadStage::New], [$contacted, LeadStage::Contacted]] as [$lead, $stage]) {
             $meeting = $this->meeting($lead, now()->subDay());
             $interactions = $lead->communications()->held()->count();
-            $this->assertSame(LeadCategory::Upcoming, $lead->fresh()->category());
+            $this->assertSame([$lead->id], Lead::upcoming()->pluck('id')->all());
 
             $this->history($lead)
                 ->callAction(TestAction::make('completeSchedule')->table($meeting))
@@ -109,7 +109,7 @@ class ScheduleTest extends TestCase
 
             $this->assertSame([ScheduleStatus::Completed, 'Show stock', ''], [$meeting->refresh()->schedule_status, $meeting->agenda, $meeting->description]);
             $this->assertSame($interactions, $lead->communications()->held()->count());
-            $this->assertSame($category, $lead->fresh()->category());
+            $this->assertSame([$stage, 0], [$lead->fresh()->stage, Lead::upcoming()->count()]);
         }
     }
 
@@ -121,7 +121,7 @@ class ScheduleTest extends TestCase
 
         $first->closeSchedule(ScheduleStatus::Completed);
 
-        $this->assertSame(LeadCategory::Upcoming, $lead->fresh()->category());
+        $this->assertSame([$lead->id], Lead::upcoming()->pluck('id')->all());
         $this->assertTrue($lead->fresh()->nextSchedule->is($second));
     }
 
@@ -133,7 +133,7 @@ class ScheduleTest extends TestCase
         $this->history($lead)->callAction(TestAction::make('cancelSchedule')->table($meeting))->assertCanSeeTableRecords([$meeting]);
 
         $this->assertSame(ScheduleStatus::Cancelled, $meeting->refresh()->schedule_status);
-        $this->assertSame(LeadCategory::Contacted, $lead->fresh()->category());
+        $this->assertSame(0, Lead::upcoming()->count());
 
         // A colleague with an older page open cannot change it any more.
         $meeting->closeSchedule(ScheduleStatus::Completed);

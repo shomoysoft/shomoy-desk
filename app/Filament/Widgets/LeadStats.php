@@ -2,13 +2,13 @@
 
 namespace App\Filament\Widgets;
 
-use App\Enums\LeadCategory;
+use App\Enums\LeadStage;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Models\Lead;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
-/** How many leads are in each category now. Every card opens the matching list. */
+/** How many leads wait for a first call, were contacted or have a next contact. Every card opens the matching list. */
 class LeadStats extends StatsOverviewWidget
 {
     protected static ?int $sort = 0;
@@ -26,8 +26,9 @@ class LeadStats extends StatsOverviewWidget
     {
         return [
             Stat::make('Total leads', LeadResource::getEloquentQuery()->count())->url(LeadResource::getUrl('index', ['tab' => 'all'])),
-            ...array_map(fn (LeadCategory $category) => Stat::make($category->getLabel(), LeadResource::getEloquentQuery()->inCategory($category)->count())
-                ->url(LeadResource::getUrl('index', ['tab' => $category->value])), LeadCategory::cases()),
+            ...array_map(fn (LeadStage $stage) => Stat::make($stage->getLabel(), LeadResource::getEloquentQuery()->where('stage', $stage)->count())
+                ->url(LeadResource::getUrl('index', ['tab' => $stage->value])), [LeadStage::New, LeadStage::Contacted]),
+            Stat::make('Upcoming', LeadResource::getEloquentQuery()->upcoming()->count())->url(LeadResource::getUrl('index', ['tab' => 'upcoming'])),
         ];
     }
 }

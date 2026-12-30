@@ -2,7 +2,7 @@
 
 namespace App\Filament\Resources\Leads\Pages;
 
-use App\Enums\LeadCategory;
+use App\Enums\LeadStage;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Models\Lead;
@@ -28,15 +28,33 @@ class ListLeads extends ListRecords
         ];
     }
 
+    /** The tabs were counted before the status changed, so they have to be counted again. */
+    public function updateTableColumnState(string $column, string $record, mixed $input): mixed
+    {
+        $result = parent::updateTableColumnState($column, $record, $input);
+        unset($this->cachedTabs, $this->cachedSchemas['content']);
+
+        return $result;
+    }
+
     public function getTabs(): array
     {
-        $tabs = ['all' => Tab::make('All')];
+        $tabs = [
+            'all' => Tab::make('All'),
+            'upcoming' => Tab::make('Upcoming')
+                ->badge(LeadResource::getEloquentQuery()->upcoming()->count() ?: null)
+                ->modifyQueryUsing(fn (Builder $query) => $query->upcoming()),
+        ];
+        $counts = LeadResource::getEloquentQuery()->toBase()->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage');
 
-        foreach (LeadCategory::cases() as $category) {
-            $tabs[$category->value] = Tab::make($category->getLabel())
-                ->badge(LeadResource::getEloquentQuery()->inCategory($category)->count() ?: null)
-                ->badgeColor($category->getColor())
-                ->modifyQueryUsing(fn (Builder $query) => $query->inCategory($category));
+        // A status without leads would only take up room. The open tab stays, also after its last lead got another status.
+        foreach (LeadStage::cases() as $stage) {
+            if ($counts->has($stage->value) || $this->activeTab === $stage->value) {
+                $tabs[$stage->value] = Tab::make($stage->getLabel())
+                    ->badge($counts->get($stage->value))
+                    ->badgeColor($stage->getColor())
+                    ->modifyQueryUsing(fn (Builder $query) => $query->where('stage', $stage));
+            }
         }
 
         // Employees cannot see these, so an admin has to give them to someone.

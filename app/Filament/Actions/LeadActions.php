@@ -4,23 +4,35 @@ namespace App\Filament\Actions;
 
 use App\Enums\LeadStage;
 use App\Enums\PermissionSection;
+use App\Enums\ScheduleStatus;
 use App\Filament\Forms\FilesUpload;
+use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Filament\Resources\Projects\ProjectResource;
+use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\LeadConverter;
+use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component as SchemaComponent;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Support\Enums\IconPosition;
+use Filament\Support\Enums\Size;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Livewire\Component;
 
 /** Actions on a lead, shared by the lead page, the leads list and the dashboard. */
 class LeadActions
@@ -34,6 +46,86 @@ class LeadActions
             ->icon(Heroicon::OutlinedPhone)
             ->color('success')
             ->url(fn (Lead $record) => LeadResource::getUrl('call', ['record' => $record]));
+    }
+
+    /** The current status as a button; choosing another one saves it at once. */
+    public static function status(Lead $lead): ActionGroup
+    {
+        return ActionGroup::make(array_map(static::setStatus(...), LeadStage::cases()))
+            ->button()
+            ->label(fn () => "Status: {$lead->stage->getLabel()}")
+            ->icon(Heroicon::ChevronDown)
+            ->iconPosition(IconPosition::After)
+            ->color(fn () => $lead->stage->getColor())
+            ->visible(fn () => auth()->user()->can('update', $lead));
+    }
+
+    private static function setStatus(LeadStage $stage): Action
+    {
+        $action = Action::make("status_{$stage->value}")
+            ->authorize('update')
+            ->label($stage->getLabel())
+            ->color($stage->getColor())
+            ->icon(fn (Lead $record) => $record->stage === $stage ? Heroicon::Check : null)
+            ->disabled(fn (Lead $record) => $record->stage === $stage)
+            ->action(function (Lead $record, array $data) use ($stage): void {
+                DB::transaction(function () use ($record, $data, $stage) {
+                    $record->update(['stage' => $stage, 'lost_reason' => $data['lost_reason'] ?? null]);
+
+                    if ($data['cancel_plans'] ?? false) {
+                        $record->activities()->planned()->get()->each(fn (Activity $plan) => $plan->closeSchedule(ScheduleStatus::Cancelled));
+                    }
+                });
+
+                Notification::make()->title("Status changed to {$stage->getLabel()}")->success()->send();
+            })
+            ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
+
+        return $stage !== LeadStage::Lost ? $action : $action
+            ->modalHeading('Mark this lead as lost')
+            ->modalSubmitActionLabel('Mark as lost')
+            ->schema(fn (Lead $record) => [
+                LeadFields::lostReason(),
+                Toggle::make('cancel_plans')->label('Cancel the planned next contact')->default(true)
+                    ->visible($record->activities()->planned()->exists()),
+            ]);
+    }
+
+    public static function editBusiness(): Action
+    {
+        return static::editSection('editBusiness', 'Business information', LeadFields::businessSection(...));
+    }
+
+    public static function editContact(): Action
+    {
+        return static::editSection('editContact', 'Contact information', LeadFields::contactSection(...));
+    }
+
+    public static function editStatus(): Action
+    {
+        return static::editSection('editStatus', 'Status', LeadFields::statusSection(...));
+    }
+
+    /** Changes one section of the lead page without leaving it. @param  Closure(Lead): array<int, SchemaComponent>  $fields */
+    private static function editSection(string $name, string $heading, Closure $fields): Action
+    {
+        return Action::make($name)
+            ->authorize('update')
+            ->label('Edit')
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->color('gray')
+            ->size(Size::Small)
+            ->modalHeading($heading)
+            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalSubmitActionLabel('Save')
+            ->fillForm(fn (Lead $record) => $record->attributesToArray())
+            ->schema(fn (Lead $record) => [Grid::make(2)->schema($fields($record))])
+            ->action(function (Lead $record, array $data): void {
+                $record->update($data);
+
+                Notification::make()->title('Saved')->success()->send();
+            })
+            ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }
 
     public static function whatsappChat(): Action

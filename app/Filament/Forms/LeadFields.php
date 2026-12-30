@@ -3,6 +3,7 @@
 namespace App\Filament\Forms;
 
 use App\Enums\LeadSource;
+use App\Enums\LeadStage;
 use App\Models\Lead;
 use Closure;
 use Filament\Forms\Components\Select;
@@ -11,8 +12,9 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 
-/** The lead form, the same for adding and editing. */
+/** The lead form as a whole, and the part of it that belongs to each section of the lead page. */
 class LeadFields
 {
     /** @return array<int, Component> */
@@ -23,37 +25,61 @@ class LeadFields
                 TextInput::make('business_name')->maxLength(255)
                     ->requiredWithout('name')
                     ->validationMessages(['required_without' => 'Add a business name or a contact person.']),
-                TextInput::make('business_type')->placeholder('e.g. Wholesale shop, travel agency')->maxLength(255),
-                static::services(),
-                Textarea::make('business_overview')->label(Lead::REQUIREMENTS['business_overview'])
-                    ->placeholder('e.g. Sells clothes from 2 shops with 6 staff')->rows(3)->maxLength(10000)->columnSpanFull(),
-                Textarea::make('solution_needed')->label(Lead::REQUIREMENTS['solution_needed'])
-                    ->placeholder('e.g. Shop software that works on a phone')->rows(3)->maxLength(10000)->columnSpanFull(),
-                TextInput::make('budget')->placeholder('e.g. 50,000–80,000')->maxLength(255),
-                TextInput::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('e.g. Before Ramadan')->maxLength(255),
+                ...static::business(),
             ]),
             Section::make('Contact information')->compact()->columns(2)->columnSpanFull()->schema([
                 TextInput::make('name')->label('Contact person')->maxLength(255)
                     ->requiredWithout('business_name')
                     ->validationMessages(['required_without' => 'Add a contact person or a business name.']),
-                // One way to reach the lead is enough. Many Facebook leads have only a Messenger chat.
-                TextInput::make('phone')->label('Phone number')->tel()->maxLength(30)->placeholder('01XXXXXXXXX')
-                    ->requiredWithoutAll(['whatsapp', 'email', 'messenger_url'])
-                    ->validationMessages(['required_without_all' => 'Add a phone number or another way to reach them, such as an email or a Messenger link.']),
-                TextInput::make('email')->email()->maxLength(255),
-                TextInput::make('address')->maxLength(500),
+                ...static::contact(),
             ]),
             Section::make('Other details')->description('WhatsApp, Messenger, website, source and notes')
                 ->compact()->columns(2)->collapsible()->collapsed()->columnSpanFull()->schema([
-                    TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
-                    TextInput::make('messenger_url')->label('Messenger link')->url()->rule('url:http,https')
-                        ->placeholder('https://m.me/…')->maxLength(255),
-                    TextInput::make('website')->url()->placeholder('https://')->maxLength(255),
-                    Select::make('source')->label('Lead source')->options(LeadSource::class)->default(LeadSource::Facebook)->required()->native(false),
-                    Textarea::make('notes')->label('General notes')->rows(3)->maxLength(10000)->columnSpanFull(),
+                    ...static::chats(),
+                    static::website(),
+                    static::source(),
+                    static::notes(),
                 ]),
             static::assignee()->columnSpanFull(),
         ];
+    }
+
+    /** @return array<int, Component> */
+    public static function businessSection(Lead $lead): array
+    {
+        return [
+            // The contact person is not in this form, so only a lead without one needs a business name.
+            TextInput::make('business_name')->maxLength(255)->required(blank($lead->name)),
+            ...static::business(),
+            static::website(),
+            static::notes(),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    public static function contactSection(Lead $lead): array
+    {
+        return [
+            TextInput::make('name')->label('Contact person')->maxLength(255)->required(blank($lead->business_name)),
+            ...static::contact(),
+            ...static::chats(),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    public static function statusSection(): array
+    {
+        return [
+            Select::make('stage')->label('Status')->options(LeadStage::class)->required()->native(false)->live(),
+            static::lostReason()->visible(fn (Get $get) => in_array($get('stage'), [LeadStage::Lost, LeadStage::Lost->value], true)),
+            static::source(),
+            static::assignee(),
+        ];
+    }
+
+    public static function lostReason(): TextInput
+    {
+        return TextInput::make('lost_reason')->label('Why was it lost? (optional)')->placeholder('e.g. Budget too low')->maxLength(255);
     }
 
     /** Admins hand out leads; an employee's own leads are assigned to them automatically. */
@@ -65,6 +91,59 @@ class LeadFields
             ->preload()
             ->helperText('Employees see only the leads assigned to them or shared with them.')
             ->visible(fn () => auth()->user()->isAdmin());
+    }
+
+    /** @return array<int, Component> */
+    private static function business(): array
+    {
+        return [
+            TextInput::make('business_type')->placeholder('e.g. Wholesale shop, travel agency')->maxLength(255),
+            static::services(),
+            Textarea::make('business_overview')->label(Lead::REQUIREMENTS['business_overview'])
+                ->placeholder('e.g. Sells clothes from 2 shops with 6 staff')->rows(3)->maxLength(10000)->columnSpanFull(),
+            Textarea::make('solution_needed')->label(Lead::REQUIREMENTS['solution_needed'])
+                ->placeholder('e.g. Shop software that works on a phone')->rows(3)->maxLength(10000)->columnSpanFull(),
+            TextInput::make('budget')->placeholder('e.g. 50,000–80,000')->maxLength(255),
+            TextInput::make('deadline')->label(Lead::REQUIREMENTS['deadline'])->placeholder('e.g. Before Ramadan')->maxLength(255),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    private static function contact(): array
+    {
+        return [
+            // One way to reach the lead is enough. Many Facebook leads have only a Messenger chat.
+            TextInput::make('phone')->label('Phone number')->tel()->maxLength(30)->placeholder('01XXXXXXXXX')
+                ->requiredWithoutAll(['whatsapp', 'email', 'messenger_url'])
+                ->validationMessages(['required_without_all' => 'Add a phone number or another way to reach them, such as an email or a Messenger link.']),
+            TextInput::make('email')->email()->maxLength(255),
+            TextInput::make('address')->maxLength(500),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    private static function chats(): array
+    {
+        return [
+            TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
+            TextInput::make('messenger_url')->label('Messenger link')->url()->rule('url:http,https')
+                ->placeholder('https://m.me/…')->maxLength(255),
+        ];
+    }
+
+    private static function website(): TextInput
+    {
+        return TextInput::make('website')->url()->placeholder('https://')->maxLength(255);
+    }
+
+    private static function source(): Select
+    {
+        return Select::make('source')->label('Lead source')->options(LeadSource::class)->default(LeadSource::Facebook)->required()->native(false);
+    }
+
+    private static function notes(): Textarea
+    {
+        return Textarea::make('notes')->label('General notes')->rows(3)->maxLength(10000)->columnSpanFull();
     }
 
     private static function services(): TagsInput

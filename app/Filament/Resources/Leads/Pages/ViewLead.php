@@ -23,11 +23,12 @@ class ViewLead extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            LeadActions::status($this->getRecord()),
             LeadActions::call(),
             ScheduleActions::plan(),
-            EditAction::make()->color('gray'),
             ActionGroup::make([
                 LeadActions::convert(),
+                EditAction::make()->label('Edit everything')->color('gray'),
                 LeadActions::handOver()->after(fn () => $this->dispatch('profile-updated')),
                 LeadActions::share()->after(fn () => $this->dispatch('profile-updated')),
                 LeadActions::whatsappChat(),
