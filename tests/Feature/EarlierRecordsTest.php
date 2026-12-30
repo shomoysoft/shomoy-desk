@@ -104,6 +104,6 @@ class EarlierRecordsTest extends TestCase
         $this->get('/tasks')->assertRedirect('/');
         $this->get('/activities')->assertRedirect('/');
         $this->get('/')->assertOk()->assertDontSee(['My tasks', 'Overdue']);
-        Livewire::test(FollowUps::class)->assertSee('Who to contact next');
+        Livewire::test(FollowUps::class)->assertSee('Upcoming meetings');
     }
 }

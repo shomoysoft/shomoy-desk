@@ -28,6 +28,7 @@ use App\Models\Proposal;
 use App\Models\User;
 use App\Services\LeadConverter;
 use Filament\Actions\Testing\TestAction;
+use Filament\Support\Facades\FilamentColor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -236,6 +237,29 @@ class LeadTest extends TestCase
         $edit('status', ['stage' => 'lost', 'lost_reason' => 'Too expensive', 'source' => 'referral', 'assigned_to' => $colleague->id])->assertHasNoFormErrors();
         $this->assertSame([LeadStage::Lost, 'Too expensive', 'referral', $colleague->id],
             [$lead->refresh()->stage, $lead->lost_reason, $lead->source->value, $lead->assigned_to]);
+    }
+
+    public function test_requirements_are_collected_on_their_own_tab(): void
+    {
+        $lead = Lead::factory()->create(['problems' => 'Dues are forgotten', 'budget' => '50,000']);
+
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->assertSeeInOrder(['Overview', 'Meetings', 'Requirements', 'Contacts', 'Documents'])
+            ->callAction(TestAction::make('editRequirements')->schemaComponent('requirements', 'infolist'), data: ['required_features' => '<b>Print</b> invoices'])
+            ->assertHasNoFormErrors()
+            ->assertSee(['Dues are forgotten', '<b>Print</b> invoices'])
+            ->assertDontSeeHtml('<b>Print</b>');
+
+        $this->assertSame(['Dues are forgotten', '<b>Print</b> invoices', '50,000'], array_values($lead->refresh()->only(['problems', 'required_features', 'budget'])));
+    }
+
+    public function test_every_status_has_its_own_colour(): void
+    {
+        $this->get(LeadResource::getUrl('index'))->assertOk();
+        $colors = array_map(fn (LeadStage $stage) => $stage->getColor(), LeadStage::cases());
+
+        $this->assertSame($colors, array_values(array_unique($colors)));
+        $this->assertSame([], array_diff($colors, array_keys(FilamentColor::getColors())));
     }
 
     public function test_upcoming_lists_every_lead_with_a_planned_contact(): void

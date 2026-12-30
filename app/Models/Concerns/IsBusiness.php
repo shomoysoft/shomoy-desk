@@ -104,7 +104,7 @@ trait IsBusiness
         return $this->tasks();
     }
 
-    /** Plan the next contact. */
+    /** Schedule a meeting, in whatever way it takes place. */
     public function planSchedule(ActivityType $method, CarbonInterface $at, ?string $note = null): Activity
     {
         $schedule = $this->activities()->create([

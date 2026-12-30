@@ -8,7 +8,7 @@ use App\Models\Lead;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
-/** How many leads wait for a first call, were contacted or have a next contact. Every card opens the matching list. */
+/** How many leads wait for a first call, were contacted or have a scheduled meeting. Every card opens the matching list. */
 class LeadStats extends StatsOverviewWidget
 {
     protected static ?int $sort = 0;

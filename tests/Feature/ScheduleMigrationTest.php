@@ -50,7 +50,7 @@ class ScheduleMigrationTest extends TestCase
 
         $copies = Activity::query()->planned()->whereNotNull('task_id')->get()->keyBy('task_id');
         $this->assertEqualsCanonicalizing([$plain->id, $detailed->id, $clients->id], $copies->keys()->all());
-        $this->assertSame([null, 'Planned contact'], [$copies[$plain->id]->subject, $copies[$plain->id]->title()]);
+        $this->assertSame([null, 'Planned meeting'], [$copies[$plain->id]->subject, $copies[$plain->id]->title()]);
         $copy = $copies[$detailed->id];
         $this->assertSame(['Send price', 'With discount', $lead->id, ScheduleKind::FollowUp], [$copy->subject, $copy->agenda, $copy->lead_id, $copy->schedule_kind]);
         $this->assertTrue($copy->happened_at->equalTo($due));

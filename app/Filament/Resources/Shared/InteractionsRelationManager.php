@@ -31,7 +31,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\On;
 
 /**
- * Every call, chat and meeting with a lead or client, and every planned contact, as one timeline with the newest first.
+ * Every meeting with a lead or client, by phone, chat or in person: what was said and what is scheduled, the newest first.
  *
  * @property Lead|Client $ownerRecord
  */
@@ -40,7 +40,7 @@ class InteractionsRelationManager extends RelationManager
 {
     protected static string $relationship = 'activities';
 
-    protected static ?string $title = 'History';
+    protected static ?string $title = 'Meetings and notes';
 
     public function isReadOnly(): bool
     {
@@ -52,7 +52,7 @@ class InteractionsRelationManager extends RelationManager
         $isInteraction = fn (Activity $record) => ! $record->is_planned && array_key_exists($record->type->value, ActivityType::manual());
 
         return $table
-            ->modelLabel('call or meeting')
+            ->modelLabel('meeting')
             ->recordTitle(fn (Activity $record) => $record->title())
             ->modifyQueryUsing(fn (Builder $query) => $query
                 ->when($this->ownerRecord instanceof Client, fn (Builder $q) => $q->visibleTo(auth()->user()))
@@ -61,12 +61,12 @@ class InteractionsRelationManager extends RelationManager
             ->defaultSort(fn (Builder $query) => $query->latest('happened_at')->latest('id'))
             ->recordClasses(fn (Activity $record) => $record->isPending() ? 'planned-row' : null)
             ->emptyStateHeading('Nothing here yet')
-            ->emptyStateDescription('Every call, chat and meeting is listed here, together with the next planned contact.')
+            ->emptyStateDescription('The notes of every phone call, chat and meeting are kept here, together with the meetings that are scheduled.')
             ->columns([
                 Split::make([
                     Stack::make([
                         TextColumn::make('type')->badge()
-                            ->state(fn (Activity $record) => $record->is_planned ? 'Planned contact' : $record->type->getLabel())
+                            ->state(fn (Activity $record) => $record->is_planned ? 'Meeting' : $record->type->getLabel())
                             ->icon(fn (Activity $record) => $record->is_planned ? Heroicon::OutlinedCalendarDays : $record->type->getIcon())
                             ->color(fn (Activity $record) => $record->is_planned ? 'info' : 'gray'),
                         TextColumn::make('schedule_status')->badge(),
@@ -77,7 +77,7 @@ class InteractionsRelationManager extends RelationManager
                         TextColumn::make('subject')->weight('bold')->wrap()->searchable(),
                         TextColumn::make('method')->icon(fn (Activity $record) => $record->type->getIcon())
                             ->state(fn (Activity $record) => $record->is_planned ? $record->type->methodLabel() : null),
-                        static::text('agenda')->state(fn (Activity $record) => $record->is_planned ? $record->agenda : null),
+                        static::text('agenda', 'For: '),
                         static::text('description')->searchable(),
                         // Only older entries have these.
                         TextColumn::make('contacts.name')->icon('heroicon-o-users')->color('primary')->wrap()->searchable(),
@@ -94,7 +94,7 @@ class InteractionsRelationManager extends RelationManager
             ->filters([
                 SelectFilter::make('show')
                     ->options(['all' => 'Everything, with status changes and uploads'])
-                    ->placeholder('Calls, meetings and planned contacts')
+                    ->placeholder('Meetings and notes')
                     ->query(fn (Builder $query, array $data) => ($data['value'] ?? null) === 'all'
                         ? $query
                         : $query->whereIn('type', array_keys(ActivityType::manual()))),
@@ -104,7 +104,7 @@ class InteractionsRelationManager extends RelationManager
             ])
             ->recordAction('view')
             ->recordActions([
-                ScheduleActions::complete()->iconButton()->tooltip('Mark as done'),
+                ScheduleActions::complete()->iconButton()->tooltip('Write notes'),
                 ScheduleActions::reschedule()->iconButton()->tooltip('Reschedule'),
                 ScheduleActions::cancel()->iconButton()->tooltip('Cancel'),
                 ViewAction::make()->iconButton()->visible($isInteraction)->slideOver()->schema(fn () => static::details()),

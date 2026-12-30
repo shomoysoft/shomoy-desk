@@ -9,6 +9,7 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Clients\RelationManagers as ClientRelations;
 use App\Filament\Resources\Documents\DocumentResource;
+use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
 use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
 use App\Filament\Resources\Payments\PaymentResource;
@@ -26,6 +27,7 @@ use App\Filament\Widgets\RecentProjects;
 use App\Filament\Widgets\RevenueChart;
 use App\Filament\Widgets\StatsOverview;
 use App\Models\Document;
+use App\Models\Lead;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Project;
@@ -271,6 +273,15 @@ class AdminPanelTest extends TestCase
         $this->actingAs(User::factory()->create(['is_active' => false]))
             ->get('/')
             ->assertForbidden();
+    }
+
+    public function test_the_number_of_rows_is_chosen_in_a_dropdown(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        Lead::factory()->count(12)->create();
+
+        Livewire::test(ListLeads::class)->assertSee('Per page: 10')->assertDontSeeHtml('<select')
+            ->set('tableRecordsPerPage', '25')->assertSee('Per page: 25')->assertCanSeeTableRecords(Lead::all());
     }
 
     public function test_pages_open_without_a_full_reload_but_files_do_not(): void

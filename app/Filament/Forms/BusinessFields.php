@@ -62,7 +62,7 @@ class BusinessFields
             Select::make('type')->label('How')->options($types)->default(ActivityType::Call->value)->required()->native(false),
             DateTimePicker::make('happened_at')->label('Date and time')->default(fn () => now())->required()->native(false)->seconds(false)
                 ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
-            TextInput::make('subject')->label('Title')->placeholder('e.g. Discussed the stock module')->required()->maxLength(255)->columnSpanFull(),
+            TextInput::make('subject')->label('Title')->placeholder('e.g. Discussed the stock module')->required(! $interaction)->maxLength(255)->columnSpanFull(),
             Textarea::make('description')->label('Notes')->placeholder('What was discussed, what they asked for and what was agreed')
                 ->rows(8)->required()->maxLength(10000)->columnSpanFull(),
         ];

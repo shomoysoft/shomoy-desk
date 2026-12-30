@@ -98,7 +98,9 @@ class CallTest extends TestCase
             ->fillForm(['notes' => 'Wants a demo', 'method' => 'online_meeting', 'date' => '2027-01-12', 'time' => '15:30', 'agenda' => 'Demo'])
             ->call('finish')->assertHasNoFormErrors();
 
-        $this->assertSame(ScheduleStatus::Completed, $plan->refresh()->schedule_status);
+        // The notes are in the meeting that was scheduled, not in a second entry.
+        $this->assertTrue($lead->communications()->held()->sole()->is($plan->refresh()));
+        $this->assertSame(ScheduleStatus::Completed, $plan->schedule_status);
         $next = $lead->activities()->planned()->sole();
         $this->assertSame([ActivityType::OnlineMeeting, '2027-01-12 15:30:00', 'Demo'], [$next->type, $next->happened_at->toDateTimeString(), $next->agenda]);
         $this->assertSame('Wants a demo', $lead->communications()->held()->sole()->description);

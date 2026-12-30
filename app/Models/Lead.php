@@ -51,8 +51,8 @@ class Lead extends Model
         'observations' => 'Our observations and recommendations',
     ];
 
-    /** The part of REQUIREMENTS that is no longer on the form. Leads that have it still show it. */
-    public const EARLIER = [
+    /** The part of REQUIREMENTS with its own tab. The rest is part of the business information. */
+    public const REQUIREMENT_DETAILS = [
         'products_services', 'current_process', 'current_tools', 'problems', 'required_features', 'business_rules',
         'technical_notes', 'observations',
     ];
@@ -90,7 +90,7 @@ class Lead extends Model
         return $this->belongsToMany(User::class);
     }
 
-    /** The next planned contact. It stays the next one after its time has passed, until it is completed, cancelled or moved. */
+    /** The next scheduled meeting. It stays the next one after its time has passed, until it is completed, cancelled or moved. */
     public function nextSchedule(): HasOne
     {
         return $this->hasOne(Activity::class)->ofMany(['happened_at' => 'min', 'id' => 'min'], fn (Builder $query) => $query->planned());
@@ -156,7 +156,7 @@ class Lead extends Model
         return $user->isAdmin() || $this->assigned_to === $user->id || $this->participants->contains($user);
     }
 
-    /** Leads with a planned contact, whatever their status is. @param  Builder<Lead>  $query */
+    /** Leads with a scheduled meeting, whatever their status is. @param  Builder<Lead>  $query */
     public function scopeUpcoming(Builder $query): void
     {
         $query->whereHas('activities', fn (Builder $activity) => $activity->planned());
@@ -232,7 +232,7 @@ class Lead extends Model
         $this->unsetRelation('assignee')->unsetRelation('participants');
     }
 
-    /** Closed tasks that say something. The open ones became planned contacts. */
+    /** Closed tasks that say something. The open ones became scheduled meetings. */
     public function earlierTasks(): HasMany
     {
         return $this->tasks()->whereIn('status', ['completed', 'cancelled'])->where(fn (Builder $task) => $task

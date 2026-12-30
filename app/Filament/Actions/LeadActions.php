@@ -42,7 +42,7 @@ class LeadActions
     {
         return Action::make('call')
             ->authorize('update')
-            ->label('Start call')
+            ->label('Start meeting')
             ->icon(Heroicon::OutlinedPhone)
             ->color('success')
             ->url(fn (Lead $record) => LeadResource::getUrl('call', ['record' => $record]));
@@ -86,7 +86,7 @@ class LeadActions
             ->modalSubmitActionLabel('Mark as lost')
             ->schema(fn (Lead $record) => [
                 LeadFields::lostReason(),
-                Toggle::make('cancel_plans')->label('Cancel the planned next contact')->default(true)
+                Toggle::make('cancel_plans')->label('Cancel the scheduled meeting')->default(true)
                     ->visible($record->activities()->planned()->exists()),
             ]);
     }
@@ -94,6 +94,11 @@ class LeadActions
     public static function editBusiness(): Action
     {
         return static::editSection('editBusiness', 'Business information', LeadFields::businessSection(...));
+    }
+
+    public static function editRequirements(): Action
+    {
+        return static::editSection('editRequirements', 'Requirements', LeadFields::requirementsSection(...));
     }
 
     public static function editContact(): Action

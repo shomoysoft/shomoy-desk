@@ -25,12 +25,12 @@ class BusinessProfile
     public static function tabs(string $page): array
     {
         return [
+            Tab::make('Meetings')->icon(Heroicon::OutlinedChatBubbleLeftRight)
+                ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
+                ->schema([static::panel(InteractionsRelationManager::class, $page)]),
             Tab::make('Contacts')->icon(Heroicon::OutlinedUsers)
                 ->badge(fn (Lead|Client $record) => $record->contacts()->count() ?: null)
                 ->schema([static::panel(ContactsRelationManager::class, $page)]),
-            Tab::make('History')->icon(Heroicon::OutlinedChatBubbleLeftRight)
-                ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
-                ->schema([static::panel(InteractionsRelationManager::class, $page)]),
         ];
     }
 
@@ -67,7 +67,7 @@ class BusinessProfile
             TextEntry::make('last_communication')->placeholder('Never')
                 ->state(fn (Lead|Client $record) => $record->lastContactAt())
                 ->dateTime('d M Y, h:i A'),
-            TextEntry::make('next_schedule')->label('Next contact')->placeholder('Nothing planned')->weight('bold')
+            TextEntry::make('next_schedule')->label('Next meeting')->placeholder('Nothing planned')->weight('bold')
                 ->state(fn (Lead|Client $record) => $record->nextScheduleAt())
                 ->dateTime('d M Y, h:i A'),
         ];
@@ -75,12 +75,12 @@ class BusinessProfile
 
     public static function recentInteractions(): Section
     {
-        return Section::make('Latest calls and meetings')
+        return Section::make('Latest meeting notes')
             ->icon(Heroicon::OutlinedChatBubbleLeftRight)
             ->schema([
                 RepeatableEntry::make('recent_interactions')
                     ->hiddenLabel()
-                    ->placeholder('Nothing yet. Press "Add call or meeting" after every call, chat or meeting.')
+                    ->placeholder('No meeting notes yet.')
                     ->state(fn (Lead|Client $record) => $record->communications()->held()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3)->get())
                     ->columns(3)
                     ->schema([
@@ -89,7 +89,7 @@ class BusinessProfile
                         TextEntry::make('user.name')->hiddenLabel()->prefix('By ')->placeholder('System')->color('gray'),
                         TextEntry::make('summary')->hiddenLabel()->columnSpanFull()
                             ->state(fn (Activity $record) => $record->title())->weight('bold')
-                            ->helperText(fn (Activity $record) => $record->subject ? Str::limit(Str::squish($record->description), 160) : null),
+                            ->helperText(fn (Activity $record) => $record->subject ? Str::limit(Str::squish($record->description), 300) : null),
                         TextEntry::make('contacts.name')->hiddenLabel()->icon('heroicon-o-users')->color('primary')->columnSpanFull()
                             ->visible(fn (Activity $record) => $record->contacts->isNotEmpty()),
                     ]),

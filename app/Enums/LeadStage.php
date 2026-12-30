@@ -37,15 +37,21 @@ enum LeadStage: string implements HasColor, HasLabel
         };
     }
 
+    /** Every status has its own colour, so it can be recognised without reading. The names are registered on the panel. */
     public function getColor(): string
     {
         return match ($this) {
-            self::New, self::FollowUpLater => 'gray',
-            self::Contacted, self::Interested => 'info',
-            self::MeetingScheduled, self::RequirementsCollected => 'primary',
-            self::NoResponse, self::ProposalSent, self::Negotiation => 'warning',
+            self::New => 'gray',
+            self::NoResponse => 'orange',
+            self::Contacted => 'info',
+            self::Interested => 'cyan',
+            self::MeetingScheduled => 'violet',
+            self::RequirementsCollected => 'pink',
+            self::ProposalSent => 'yellow',
+            self::Negotiation => 'brown',
             self::Won => 'success',
             self::Lost => 'danger',
+            self::FollowUpLater => 'zinc',
         };
     }
 

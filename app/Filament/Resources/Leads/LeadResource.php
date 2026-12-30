@@ -15,8 +15,6 @@ use App\Filament\Resources\Leads\RelationManagers\FilesRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\ProposalsRelationManager;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Shared\BusinessProfile;
-use App\Filament\Resources\Shared\ContactsRelationManager;
-use App\Filament\Resources\Shared\InteractionsRelationManager;
 use App\Models\Lead;
 use App\Models\LeadQuestion;
 use App\Models\LeadQuestionAnswer;
@@ -28,6 +26,8 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
@@ -81,28 +81,42 @@ class LeadResource extends Resource
         return $schema->columns(1)->components(LeadFields::form());
     }
 
-    /** The lead overview: everything about one lead on one page. */
+    /** The lead page: who they are, what was said, what they need, the people and the papers. */
     public static function infolist(Schema $schema): Schema
     {
+        [$meetings, $contacts] = BusinessProfile::tabs(ViewLead::class);
+
         return $schema
-            ->columns(['lg' => 3])
+            ->columns(1)
             ->components([
-                Group::make([
-                    static::business(),
-                    BusinessProfile::panel(ContactsRelationManager::class, ViewLead::class),
-                    static::answers(),
-                    BusinessProfile::panel(InteractionsRelationManager::class, ViewLead::class),
-                    BusinessProfile::panel(FilesRelationManager::class, ViewLead::class),
-                ])->columnSpan(['lg' => 2]),
-                Group::make([
-                    static::status(),
-                    static::contact(),
-                ]),
-                Group::make([
-                    BusinessProfile::panel(ProposalsRelationManager::class, ViewLead::class)
-                        ->visible(fn (Lead $record) => $record->isConverted() && auth()->user()->can('viewAny', Proposal::class)),
-                    static::earlierNotes(),
-                ])->columnSpanFull(),
+                Tabs::make('Lead')
+                    ->contained(false)
+                    ->persistTabInQueryString()
+                    ->tabs([
+                        Tab::make('Overview')->icon(Heroicon::OutlinedBuildingOffice2)->columns(['lg' => 3])->schema([
+                            Group::make([
+                                static::business(),
+                                BusinessProfile::recentInteractions(),
+                            ])->columnSpan(['lg' => 2]),
+                            Group::make([
+                                static::status(),
+                                static::contact(),
+                            ]),
+                        ]),
+                        $meetings,
+                        Tab::make('Requirements')->icon(Heroicon::OutlinedClipboardDocumentList)->schema([
+                            static::requirements(),
+                            static::answers(),
+                            static::earlierNotes(),
+                        ]),
+                        $contacts,
+                        Tab::make('Documents')->icon(Heroicon::OutlinedPaperClip)
+                            ->badge(fn (Lead $record) => $record->documents()->count() ?: null)
+                            ->schema([BusinessProfile::panel(FilesRelationManager::class, ViewLead::class)]),
+                        Tab::make('Proposals')->icon(Heroicon::OutlinedDocumentText)
+                            ->visible(fn (Lead $record) => $record->isConverted() && auth()->user()->can('viewAny', Proposal::class))
+                            ->schema([BusinessProfile::panel(ProposalsRelationManager::class, ViewLead::class)]),
+                    ]),
             ]);
     }
 
@@ -134,7 +148,7 @@ class LeadResource extends Resource
             ->schema([
                 TextEntry::make('stage')->label('Status')->badge()
                     ->helperText(fn (Lead $record) => static::outcome($record)),
-                TextEntry::make('next_schedule')->label('Next contact')->weight('bold')->placeholder('Nothing planned')
+                TextEntry::make('next_schedule')->label('Next meeting')->weight('bold')->placeholder('Nothing planned')
                     ->state(fn (Lead $record) => $record->nextSchedule?->happened_at)->dateTime('d M Y, h:i A')
                     ->helperText(fn (Lead $record) => $record->nextSchedule?->title()),
                 TextEntry::make('assignee.name')->label('Assigned person')->placeholder('Nobody'),
@@ -169,17 +183,31 @@ class LeadResource extends Resource
             ]);
     }
 
-    /** What was written down before the page was simplified. It can be read, but nothing is added here any more. */
+    /** What we need to know to write a product overview or SRS. */
+    private static function requirements(): Section
+    {
+        $isEmpty = fn (Lead $record) => collect($record->only(Lead::REQUIREMENT_DETAILS))->filter()->isEmpty();
+
+        return Section::make('Requirements')
+            ->key('requirements')
+            ->description('Collect here what you learn in the meetings, as the basis for the product overview or SRS.')
+            ->headerActions([LeadActions::editRequirements()])
+            ->schema([
+                TextEntry::make('no_requirements')->hiddenLabel()->placeholder('Nothing written yet. Press "Edit" to add the problems, the features they want and their business rules.')
+                    ->visible($isEmpty),
+                ...array_map(fn (string $field) => BusinessProfile::longText($field, Lead::REQUIREMENTS[$field])
+                    ->visible(fn (Lead $record) => filled($record->{$field})), Lead::REQUIREMENT_DETAILS),
+            ]);
+    }
+
+    /** Separate requirements and tasks from before the page was simplified. They can be read, but none are added any more. */
     private static function earlierNotes(): Section
     {
         return Section::make('Earlier notes')
             ->description('Written before this page was simplified. Kept for reference only.')
             ->collapsible()
-            ->visible(fn (Lead $record) => collect(Lead::EARLIER)->contains(fn (string $field) => filled($record->{$field}))
-                || $record->requirements()->exists() || $record->earlierTasks()->exists())
+            ->visible(fn (Lead $record) => $record->requirements()->exists() || $record->earlierTasks()->exists())
             ->schema([
-                ...array_map(fn (string $field) => BusinessProfile::longText($field, Lead::REQUIREMENTS[$field])
-                    ->visible(fn (Lead $record) => filled($record->{$field})), Lead::EARLIER),
                 BusinessProfile::earlierRequirements(),
                 TextEntry::make('earlier_tasks')->label('Tasks that were closed')->listWithLineBreaks()->html()->columnSpanFull()
                     ->visible(fn (Lead $record) => $record->earlierTasks()->exists())
@@ -199,9 +227,8 @@ class LeadResource extends Resource
                 LeadActions::call()->label('Edit')->icon(Heroicon::OutlinedPencilSquare)->color('gray')->size(Size::Small),
             ])
             ->collapsible()
-            ->visible(fn (Lead $record) => $record->questions()->exists())
             ->schema([
-                TextEntry::make('answers')->hiddenLabel()->listWithLineBreaks()->html()
+                TextEntry::make('answers')->hiddenLabel()->placeholder('No questions answered yet. Press "Start meeting" to open them.')->listWithLineBreaks()->html()
                     ->state(fn (Lead $record) => static::questionLines($record)),
             ]);
     }
@@ -247,7 +274,7 @@ class LeadResource extends Resource
                     ->state(fn (Lead $record) => $record->name ?: $record->phone ?: null)->limit(self::LIST_LENGTH)
                     ->description(fn (Lead $record) => $record->name ? $record->phone : null)
                     ->tooltip(fn (Lead $record) => static::fullText($record->name)),
-                TextColumn::make('next_schedule_at')->label('Next contact')->dateTime('d M Y, h:i A')->placeholder('—')->sortable()->wrap()
+                TextColumn::make('next_schedule_at')->label('Next meeting')->dateTime('d M Y, h:i A')->placeholder('—')->sortable()->wrap()
                     ->description(fn (Lead $record) => $record->nextSchedule ? Str::limit($record->nextSchedule->title(), 28) : null),
                 TextColumn::make('last_contact_at')->label('Last contact')->since()->placeholder('Never')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('client_notes')->label('Notes')->placeholder('No notes')->wrap()->toggleable()
@@ -270,7 +297,7 @@ class LeadResource extends Resource
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->recordActions([
-                LeadActions::call()->iconButton()->tooltip('Start call'),
+                LeadActions::call()->iconButton()->tooltip('Start meeting'),
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
                 LeadActions::messengerChat()->iconButton()->tooltip('Open Messenger chat'),
             ])
@@ -295,15 +322,15 @@ class LeadResource extends Resource
         };
     }
 
-    /** Every status with a dot in its colour. @return array<string, string> */
+    /** Every status on its own colour. @return array<string, string> */
     private static function statusOptions(): array
     {
         return collect(LeadStage::cases())->mapWithKeys(fn (LeadStage $stage) => [
-            $stage->value => '<span class="status-option" style="--status-color: var(--'.$stage->getColor().'-500)">'.e($stage->getLabel()).'</span>',
+            $stage->value => '<span class="status-option" style="--status-color: var(--'.$stage->getColor().'-'.(in_array($stage, [LeadStage::Negotiation, LeadStage::FollowUpLater], true) ? 800 : 600).')">'.e($stage->getLabel()).'</span>',
         ])->all();
     }
 
-    /** The general notes and what was written after the last conversation, leaving out what is empty. @return array<int, string> */
+    /** The general notes and the notes of the last meeting, leaving out what is empty. @return array<int, string> */
     private static function noteLines(Lead $lead): array
     {
         $latest = $lead->latestCommunication;

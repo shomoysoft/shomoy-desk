@@ -90,27 +90,44 @@ class ScheduleTest extends TestCase
         $plan(['method' => 'call', 'date' => '2027-01-10', 'time' => '11:00'])->assertHasNoFormErrors();
     }
 
-    public function test_completing_a_schedule_does_not_invent_an_interaction(): void
+    public function test_a_meeting_is_completed_by_writing_its_notes(): void
     {
-        $new = Lead::factory()->create();
-        $contacted = Lead::factory()->contacted()->create();
+        $lead = Lead::factory()->create();
+        $meeting = $this->meeting($lead, now()->subDay());
+        $write = TestAction::make('completeSchedule')->table($meeting);
 
-        foreach ([[$new, LeadStage::New], [$contacted, LeadStage::Contacted]] as [$lead, $stage]) {
-            $meeting = $this->meeting($lead, now()->subDay());
-            $interactions = $lead->communications()->held()->count();
-            $this->assertSame([$lead->id], Lead::upcoming()->pluck('id')->all());
+        $this->history($lead)->callAction($write, data: ['description' => ''])->assertHasFormErrors(['description' => 'required']);
+        $this->assertTrue($meeting->refresh()->isPending());
 
-            $this->history($lead)
-                ->callAction(TestAction::make('completeSchedule')->table($meeting))
-                ->assertDispatched('profile-updated')
-                ->assertCanSeeTableRecords([$meeting])
-                ->assertActionHidden(TestAction::make('completeSchedule')->table($meeting))
-                ->assertActionHidden(TestAction::make('reschedule')->table($meeting));
+        $this->history($lead)
+            ->callAction($write, data: ['description' => 'Wants stock in KG'])
+            ->assertHasNoFormErrors()
+            ->assertDispatched('profile-updated')
+            ->assertSee(['Show stock', 'Wants stock in KG'])
+            ->assertActionHidden($write)
+            ->assertActionVisible(TestAction::make('edit')->table($meeting));
 
-            $this->assertSame([ScheduleStatus::Completed, 'Show stock', ''], [$meeting->refresh()->schedule_status, $meeting->agenda, $meeting->description]);
-            $this->assertSame($interactions, $lead->communications()->held()->count());
-            $this->assertSame([$stage, 0], [$lead->fresh()->stage, Lead::upcoming()->count()]);
-        }
+        // It never had a title, so correcting the notes does not ask for one.
+        $this->history($lead)->callAction(TestAction::make('edit')->table($meeting), data: ['description' => 'Wants stock in KG'])->assertHasNoFormErrors();
+
+        // The same entry holds the plan and the notes.
+        $this->assertTrue($lead->communications()->sole()->is($meeting->refresh()));
+        $this->assertSame([ScheduleStatus::Completed, 'Show stock', 'Wants stock in KG', '2027-01-09 10:00:00'],
+            [$meeting->schedule_status, $meeting->agenda, $meeting->description, $meeting->happened_at->toDateTimeString()]);
+        $this->assertSame([LeadStage::Contacted, 0], [$lead->fresh()->stage, Lead::upcoming()->count()]);
+        $this->assertTrue($lead->lastContactAt()->equalTo($meeting->happened_at));
+    }
+
+    public function test_notes_are_kept_when_a_colleague_closed_the_meeting_meanwhile(): void
+    {
+        $lead = Lead::factory()->create();
+        $meeting = $this->meeting($lead);
+        $open = Activity::find($meeting->id);
+        $meeting->closeSchedule(ScheduleStatus::Cancelled);
+
+        $open->completeWithNotes(ActivityType::Call, 'Talked anyway');
+
+        $this->assertSame([ScheduleStatus::Cancelled, 'Talked anyway'], [$meeting->refresh()->schedule_status, $lead->communications()->held()->sole()->description]);
     }
 
     public function test_a_lead_stays_in_upcoming_while_something_else_is_planned(): void
@@ -167,7 +184,7 @@ class ScheduleTest extends TestCase
 
         $this->history($lead)
             ->assertCanSeeTableRecords([$meeting, $lead->communications()->held()->sole()], inOrder: true)
-            ->assertSeeInOrder(['Planned contact', 'Planned', 'Google Meet', 'Show stock', 'Phone Call', 'First call', 'Talked'])
+            ->assertSeeInOrder(['Meeting', 'Planned', 'Google Meet', 'Show stock', 'Phone Call', 'First call', 'Talked'])
             ->assertSee('planned-row')
             ->assertActionHidden(TestAction::make('edit')->table($meeting))
             ->assertActionHidden(TestAction::make('delete')->table($meeting));
@@ -204,7 +221,7 @@ class ScheduleTest extends TestCase
             ->assertCanSeeTableRecords([$passed, $later], inOrder: true)
             ->assertCanNotSeeTableRecords([$done, $foreign])
             ->assertDontSee('Overdue')
-            ->callAction(TestAction::make('completeSchedule')->table($passed))
+            ->callAction(TestAction::make('completeSchedule')->table($passed), data: ['description' => 'Talked'])
             ->assertCanNotSeeTableRecords([$passed]);
     }
 
@@ -216,9 +233,9 @@ class ScheduleTest extends TestCase
         $client = LeadConverter::convert($lead, ['company_name' => 'Karim Traders', 'project_name' => 'POS'])->client;
 
         $this->assertTrue($client->nextScheduleAt()->equalTo($meeting->happened_at));
-        $this->history($client)->callAction(TestAction::make('completeSchedule')->table($meeting));
+        $this->history($client)->callAction(TestAction::make('completeSchedule')->table($meeting), data: ['description' => 'Agreed']);
 
         $this->assertSame(ScheduleStatus::Completed, $meeting->refresh()->schedule_status);
-        $this->assertNull($client->lastContactAt());
+        $this->assertTrue($client->lastContactAt()->equalTo($meeting->happened_at));
     }
 }

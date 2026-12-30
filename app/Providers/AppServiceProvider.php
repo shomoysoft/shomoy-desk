@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Proposal;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Tables\Filters\SelectFilter;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -28,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
 
         // The same dropdown everywhere, instead of the plain one of the browser.
         Select::configureUsing(fn (Select $select) => $select->native(false));
+        DatePicker::configureUsing(fn (DatePicker $picker) => $picker->closeOnDateSelection());
         SelectFilter::configureUsing(fn (SelectFilter $filter) => $filter->native(false));
     }
 }

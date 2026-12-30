@@ -20,9 +20,9 @@ use Illuminate\Support\Str;
 /**
  * One entry in a lead, client or project timeline.
  *
- * The entries people write themselves are the interactions. An entry with is_planned is a schedule: a planned
- * contact with a status. It never counts as an interaction, also not after it is completed. Its note
- * is in "agenda", and its type is the way to get in touch.
+ * The entries people write themselves are the interactions, shown as meetings. An entry with is_planned is a schedule:
+ * a meeting with a status that has not taken place. What it is for is in "agenda", and its type is the way to get in
+ * touch. It becomes an interaction once somebody writes the notes.
  */
 #[Fillable([
     'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'is_planned', 'schedule_kind', 'schedule_status', 'direction', 'subject', 'agenda',
@@ -137,7 +137,36 @@ class Activity extends Model
         return $this->is_planned && $this->schedule_status === ScheduleStatus::Planned;
     }
 
-    /** Complete or cancel it. What was discussed is a separate interaction, written by the user. */
+    /** The meeting took place: the same entry now holds what was said, and counts as an interaction. */
+    public function completeWithNotes(ActivityType $method, string $notes, ?CarbonInterface $at = null): self
+    {
+        return DB::transaction(function () use ($method, $notes, $at) {
+            $schedule = static::query()->planned()->lockForUpdate()->find($this->getKey());
+
+            // Someone else closed it meanwhile. The notes are kept as a separate entry.
+            if (! $schedule) {
+                return ($this->lead ?? $this->client)->recordInteraction(['type' => $method, 'description' => $notes]);
+            }
+
+            $schedule->update([
+                'is_planned' => false,
+                'schedule_status' => ScheduleStatus::Completed,
+                'type' => $method,
+                'description' => $notes,
+                'happened_at' => $at ?? $schedule->happened_at->min(now()),
+                'user_id' => auth()->id() ?? $schedule->user_id,
+            ]);
+            $this->refresh();
+
+            if ($schedule->lead && ! $schedule->client_id) {
+                $schedule->lead->update(['stage' => $schedule->lead->stage->afterTalking()]);
+            }
+
+            return $schedule;
+        });
+    }
+
+    /** Complete or cancel it without notes. */
     public function closeSchedule(ScheduleStatus $status): void
     {
         // Someone else may have closed it meanwhile; that stays.
@@ -177,7 +206,7 @@ class Activity extends Model
         return match (true) {
             filled($this->subject) => $this->subject,
             // A plan that was a task before has no way of contact.
-            $this->is_planned => $this->type->methodLabel() ? $this->type->getLabel() : 'Planned contact',
+            $this->is_planned => $this->type->methodLabel() ? $this->type->getLabel() : 'Planned meeting',
             default => Str::limit(Str::squish($this->description), 80),
         };
     }
@@ -212,7 +241,7 @@ class Activity extends Model
     {
         return implode(' · ', array_filter([
             $this->schedule_status?->getLabel(),
-            $this->is_planned ? $this->agenda : null,
+            $this->agenda,
             $this->client_notes ? "Client: {$this->client_notes}" : null,
             $this->decisions ? "Agreed: {$this->decisions}" : null,
             $this->next_action ? "Next: {$this->next_action}" : null,

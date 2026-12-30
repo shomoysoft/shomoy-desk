@@ -5,7 +5,6 @@ namespace App\Filament\Resources\Leads\Pages;
 use App\Enums\ActivityType;
 use App\Enums\QuestionCategory;
 use App\Enums\QuestionStatus;
-use App\Enums\ScheduleStatus;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Forms\BusinessFields;
 use App\Filament\Resources\Leads\LeadResource;
@@ -38,7 +37,7 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 
 /**
- * Open during a call: the question bank with room for each answer, the notes and the next date.
+ * Open during a meeting, mostly a phone call: the question bank with room for each answer, the notes and the next date.
  *
  * An answer is saved as soon as the user leaves its box, so nothing is lost when the call is cut off.
  *
@@ -53,7 +52,7 @@ class CallLead extends Page
 
     protected static string $resource = LeadResource::class;
 
-    protected static ?string $breadcrumb = 'Call';
+    protected static ?string $breadcrumb = 'Meeting';
 
     /** @var array<string, mixed> */
     public ?array $data = [];
@@ -62,7 +61,7 @@ class CallLead extends Page
     #[Locked]
     public array $answerIds = [];
 
-    /** The planned contact this call may be. */
+    /** The scheduled meeting this may be. */
     #[Locked]
     public ?int $planId = null;
 
@@ -94,7 +93,7 @@ class CallLead extends Page
 
     public function getTitle(): string
     {
-        return "Call with {$this->getRecord()->businessName()}";
+        return "Meeting with {$this->getRecord()->businessName()}";
     }
 
     protected function getHeaderActions(): array
@@ -132,23 +131,23 @@ class CallLead extends Page
                     TextEntry::make('services')->label('Service they need')->badge()->state($this->getRecord()->services())->placeholder('Not known yet'),
                     TextEntry::make('solution')->label('Details')->state($this->getRecord()->solution_needed)->visible(filled($this->getRecord()->solution_needed)),
                 ]),
-                Section::make('Notes from this call')->compact()->schema([
+                Section::make('Meeting notes')->compact()->schema([
                     Select::make('type')->label('How')->options(ActivityType::interactions())->required()->native(false),
                     Textarea::make('notes')->placeholder('Anything else they said, or "No answer"')->rows(5)->maxLength(self::MAX_LENGTH)
                         ->required(fn () => $this->answerIds === [])
                         ->validationMessages(['required' => 'Write a note or answer at least one question.']),
                     Toggle::make('plan_done')
-                        ->label(fn () => 'The contact planned for '.$this->plan()?->happened_at->format('d M Y, h:i A').' is done')
+                        ->label(fn () => 'This is the meeting scheduled for '.$this->plan()?->happened_at->format('d M Y, h:i A'))
                         ->visible(fn () => (bool) $this->plan()),
                 ]),
-                Section::make('Next contact')->description('Leave the date empty if nothing was agreed.')->compact()->schema([
+                Section::make('Next meeting')->description('Leave the date empty if nothing was agreed.')->compact()->schema([
                     Grid::make(2)->schema(BusinessFields::schedule(optional: true)),
                 ]),
             ]),
         ]);
     }
 
-    /** Saves the call itself, with the answers given during it. */
+    /** Saves the notes, in the scheduled meeting if this was one, with the answers given during it. */
     public function finish(): void
     {
         $data = $this->form->getState();
@@ -156,22 +155,19 @@ class CallLead extends Page
 
         DB::transaction(function () use ($data, $count) {
             $lead = $this->getRecord();
-            $call = $lead->recordInteraction([
-                'type' => $data['type'],
-                'description' => $data['notes'] ?: "{$count} ".($count === 1 ? 'question' : 'questions').' answered',
-            ]);
+            $notes = $data['notes'] ?: "{$count} ".($count === 1 ? 'question' : 'questions').' answered';
+            $plan = ($data['plan_done'] ?? false) ? $this->plan() : null;
+            $call = $plan
+                ? $plan->completeWithNotes(ActivityType::from($data['type']), $notes, now())
+                : $lead->recordInteraction(['type' => $data['type'], 'description' => $notes]);
             LeadQuestionAnswer::whereKey($this->answerIds)->update(['activity_id' => $call->id]);
-
-            if ($data['plan_done'] ?? false) {
-                $this->plan()?->closeSchedule(ScheduleStatus::Completed);
-            }
 
             if (filled($data['date'])) {
                 $lead->planSchedule(...BusinessFields::plannedValues($data));
             }
         });
 
-        Notification::make()->title('Call saved')->success()->send();
+        Notification::make()->title('Meeting notes saved')->success()->send();
         $this->rememberData();
         $url = LeadResource::getUrl('view', ['record' => $this->getRecord()]);
         $this->redirect($url, navigate: FilamentView::hasSpaMode($url));

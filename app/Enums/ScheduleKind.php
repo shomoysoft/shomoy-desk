@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-/** Follows from the way of contact. Users only plan a "next contact" and never choose this. */
+/** Follows from the way of contact. Users only schedule a "meeting" and never choose this. */
 enum ScheduleKind: string
 {
     case Meeting = 'meeting';

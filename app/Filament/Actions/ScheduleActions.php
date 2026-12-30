@@ -9,52 +9,78 @@ use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Component;
 
-/** Planning the next contact with a lead or client, and closing it afterwards. */
+/** Scheduling a meeting with a lead or client, and writing down what was said once it took place. */
 class ScheduleActions
 {
     public static function plan(): Action
     {
         return Action::make('planSchedule')
             ->authorize('update')
-            ->label('Set next contact')
+            ->label('Schedule meeting')
             ->icon(Heroicon::OutlinedCalendarDays)
-            ->modalHeading(fn (Lead|Client $record) => "Next contact with {$record->businessName()}")
-            ->modalSubmitActionLabel('Save')
+            ->modalHeading(fn (Lead|Client $record) => "Schedule a meeting with {$record->businessName()}")
+            ->modalDescription('A phone call counts as a meeting too. It is listed on the dashboard until you write the notes, move it or cancel it.')
+            ->modalSubmitActionLabel('Schedule')
             ->schema([Grid::make(2)->schema(BusinessFields::schedule())])
             ->action(function (Lead|Client $record, array $data): void {
                 $record->planSchedule(...BusinessFields::plannedValues($data));
 
-                Notification::make()->title('Next contact planned')->success()->send();
+                Notification::make()->title('Meeting scheduled')->success()->send();
             })
             ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }
 
     public static function complete(): Action
     {
-        return static::close('completeSchedule', ScheduleStatus::Completed)
-            ->label('Done')
+        return Action::make('completeSchedule')
+            ->authorize('update')
+            ->label('Write notes')
             ->icon(Heroicon::OutlinedCheckCircle)
             ->color('success')
-            ->modalHeading(fn (Activity $record) => "{$record->title()} done?")
-            ->modalDescription('If you talked, write it down as well with "Start call" or "Add call or meeting".')
-            ->modalSubmitActionLabel('Mark as done');
+            ->visible(fn (Activity $record) => $record->isPending())
+            ->modalHeading('How did the meeting go?')
+            ->modalDescription(fn (Activity $record) => $record->agenda ? "Planned: {$record->agenda}" : null)
+            ->modalSubmitActionLabel('Save notes')
+            ->fillForm(fn (Activity $record) => ['type' => array_key_exists($record->type->value, ActivityType::interactions()) ? $record->type->value : null])
+            ->schema([
+                Select::make('type')->label('How')->options(ActivityType::interactions())->required(),
+                Textarea::make('description')->label('Notes')->placeholder('What they said, what they need and what was agreed, or "No answer"')
+                    ->rows(8)->required()->maxLength(10000),
+            ])
+            ->action(function (Activity $record, array $data): void {
+                $record->completeWithNotes(ActivityType::from($data['type']), $data['description']);
+
+                Notification::make()->title('Meeting notes saved')->success()->send();
+            })
+            ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }
 
     public static function cancel(): Action
     {
-        return static::close('cancelSchedule', ScheduleStatus::Cancelled)
+        return Action::make('cancelSchedule')
+            ->authorize('update')
+            ->visible(fn (Activity $record) => $record->isPending())
+            ->requiresConfirmation()
             ->label('Cancel')
             ->icon(Heroicon::OutlinedXCircle)
             ->color('danger')
-            ->modalHeading('Cancel this planned contact?')
-            ->modalDescription('It stays in the history as cancelled. To move it to another day, use "Reschedule" instead.')
+            ->modalHeading('Cancel this meeting?')
+            ->modalDescription('It stays in the list as cancelled. To move it to another day, use "Reschedule" instead.')
             ->modalSubmitActionLabel('Yes, cancel it')
-            ->modalCancelActionLabel('Keep it');
+            ->modalCancelActionLabel('Keep it')
+            ->action(function (Activity $record): void {
+                $record->closeSchedule(ScheduleStatus::Cancelled);
+
+                Notification::make()->title("{$record->title()}: {$record->schedule_status?->getLabel()}")->success()->send();
+            })
+            ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }
 
     public static function reschedule(): Action
@@ -77,20 +103,6 @@ class ScheduleActions
                 $record->reschedule(...BusinessFields::plannedValues($data));
 
                 Notification::make()->title('Saved')->success()->send();
-            })
-            ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
-    }
-
-    private static function close(string $name, ScheduleStatus $status): Action
-    {
-        return Action::make($name)
-            ->authorize('update')
-            ->visible(fn (Activity $record) => $record->isPending())
-            ->requiresConfirmation()
-            ->action(function (Activity $record) use ($status): void {
-                $record->closeSchedule($status);
-
-                Notification::make()->title("{$record->title()}: {$record->schedule_status?->getLabel()}")->success()->send();
             })
             ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }

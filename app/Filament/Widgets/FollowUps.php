@@ -13,14 +13,14 @@ use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
 use Illuminate\Support\Str;
 
-/** Every planned contact with a lead or client, the earliest first. */
+/** Every scheduled meeting with a lead or client, the earliest first. */
 class FollowUps extends TableWidget
 {
     protected static ?int $sort = -1;
 
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?string $heading = 'Who to contact next';
+    protected static ?string $heading = 'Upcoming meetings';
 
     public static function canView(): bool
     {
@@ -34,23 +34,29 @@ class FollowUps extends TableWidget
                 ->with(['lead.participants', 'client', 'project.client'])->orderBy('happened_at')->orderBy('id'))
             ->paginated([5, 10, 25])
             ->defaultPaginationPageOption(5)
-            ->emptyStateHeading('Nothing planned')
-            ->emptyStateDescription('Set the next contact on the page of a lead or client.')
+            ->emptyStateHeading('No meetings scheduled')
+            ->emptyStateDescription('Schedule one on the page of a lead or client.')
             ->columns([
-                TextColumn::make('happened_at')->label('When')->dateTime('d M Y, h:i A'),
+                TextColumn::make('happened_at')->label('When')->dateTime('d M Y, h:i A')
+                    ->description(fn (Activity $record) => match (true) {
+                        $record->happened_at->isPast() => 'Write the notes',
+                        $record->happened_at->isToday() => 'Today',
+                        $record->happened_at->isTomorrow() => 'Tomorrow',
+                        default => null,
+                    }),
                 TextColumn::make('business')->label('Lead / client')->weight('bold')
                     ->state(fn (Activity $record) => static::business($record)?->businessName())
                     ->description(fn (Activity $record) => static::business($record)?->phone),
                 TextColumn::make('method')->label('How')->badge()->color('info')->placeholder('—')
                     ->state(fn (Activity $record) => $record->type->methodLabel()),
-                TextColumn::make('agenda')->label('Note')->placeholder('—')->wrap()->visibleFrom('md')
+                TextColumn::make('agenda')->label('What for')->placeholder('—')->wrap()->visibleFrom('md')
                     ->state(fn (Activity $record) => Str::limit(implode(': ', array_filter([$record->subject, $record->agenda])), 100) ?: null),
             ])
             ->recordUrl(fn (Activity $record) => static::business($record) instanceof Lead
                 ? LeadResource::getUrl('view', ['record' => $record->lead_id])
                 : ClientResource::getUrl('view', ['record' => $record->client_id]))
             ->recordActions([
-                ScheduleActions::complete()->iconButton()->tooltip('Mark as done'),
+                ScheduleActions::complete()->iconButton()->tooltip('Write notes'),
                 ScheduleActions::reschedule()->iconButton()->tooltip('Reschedule'),
                 ScheduleActions::cancel()->iconButton()->tooltip('Cancel'),
             ]);

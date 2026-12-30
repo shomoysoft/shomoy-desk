@@ -38,6 +38,14 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Indigo,
                 'gray' => Color::Slate,
+                // For the lead statuses.
+                'orange' => Color::Orange,
+                'cyan' => Color::Cyan,
+                'violet' => Color::Violet,
+                'pink' => Color::Pink,
+                'yellow' => Color::Yellow,
+                'brown' => Color::hex('#8b5a2b'),
+                'zinc' => Color::Zinc,
             ])
             ->sidebarCollapsibleOnDesktop()
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
@@ -46,8 +54,9 @@ class AdminPanelProvider extends PanelProvider
                     button, [role="button"], a.fi-btn, .fi-link, .fi-icon-btn, .fi-dropdown-list-item,
                     .fi-tabs-item, .fi-sidebar-item-btn, .fi-ta-record[wire\:click], select,
                     input[type="checkbox"], input[type="radio"], summary { cursor: pointer; }
-                    .status-option { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
-                    .status-option::before { content: ''; width: .5rem; height: .5rem; border-radius: 9999px; background: var(--status-color); flex: none; }
+                    .status-option { display: inline-block; padding: .125rem .5rem; border-radius: .375rem; font-size: .75rem; line-height: 1.25rem;
+                        font-weight: 600; white-space: nowrap; color: #fff; background: var(--status-color); }
+                    .per-page-menu { width: 7rem !important; }
                     .fi-ta-select .fi-dropdown-panel { min-width: 14rem; max-height: min(28rem, 55vh) !important; }
                     .planned-row { box-shadow: inset 3px 0 0 var(--info-500); }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }

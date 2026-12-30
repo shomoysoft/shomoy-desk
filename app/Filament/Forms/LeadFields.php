@@ -66,6 +66,24 @@ class LeadFields
         ];
     }
 
+    /** The groundwork for a product overview or SRS. @return array<int, Component> */
+    public static function requirementsSection(): array
+    {
+        $examples = [
+            'products_services' => 'e.g. Ready-made clothes, tailoring, wholesale orders',
+            'current_process' => 'e.g. Writes a cash memo by hand, keeps dues in a khata',
+            'current_tools' => 'e.g. Excel for stock, bKash, a Facebook page',
+            'problems' => 'e.g. Memos get lost and the daily total is often wrong',
+            'required_features' => 'e.g. Print invoices, due reminders, stock report',
+            'business_rules' => 'e.g. Buys sheets by KG, sells by KG and SFT; 5% discount above 10,000',
+            'technical_notes' => 'e.g. The shop has slow internet and an old barcode printer',
+            'observations' => 'Who decides, what we suggest, anything to be careful about',
+        ];
+
+        return array_map(fn (string $field) => Textarea::make($field)->label(Lead::REQUIREMENTS[$field])->placeholder($examples[$field])
+            ->rows(3)->autosize()->maxLength(10000)->columnSpanFull(), Lead::REQUIREMENT_DETAILS);
+    }
+
     /** @return array<int, Component> */
     public static function statusSection(): array
     {
