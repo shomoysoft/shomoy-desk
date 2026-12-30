@@ -169,6 +169,40 @@ class LeadTest extends TestCase
         $this->assertTrue($lead->nextTask->due_at->isSameDay(today()->addWeek()));
     }
 
+    public function test_a_lead_that_did_not_respond_stays_open_until_we_talk_to_them(): void
+    {
+        $lead = Lead::factory()->create();
+        $add = fn (array $data) => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction('addInteraction', data: $data)->assertHasNoFormErrors();
+
+        $add(['description' => 'Rang twice', 'stage' => LeadStage::NoResponse->value]);
+        $this->assertSame(LeadStage::NoResponse, $lead->refresh()->stage);
+        Livewire::test(ListLeads::class)->assertCanSeeTableRecords([$lead]);
+
+        $add(['description' => 'Called back']);
+        $this->assertSame(LeadStage::Contacted, $lead->refresh()->stage);
+    }
+
+    public function test_the_list_shows_the_service_status_and_notes_of_each_lead(): void
+    {
+        $noted = Lead::factory()->create(['interest' => 'Mobile App', 'notes' => 'Prefers evening calls']);
+        $noted->logContact(ActivityType::Call, 'Older call', at: now()->subDays(3));
+        $noted->logContact(ActivityType::Call, 'Asked for a demo', at: now()->subDay());
+        $noted->planMeeting(ActivityType::Meeting, 'Demo', now()->addDay());
+        $called = Lead::factory()->create(['notes' => null]);
+        $called->logContact(ActivityType::Call, 'Phone was off', stage: LeadStage::NoResponse);
+        $new = Lead::factory()->create(['notes' => null]);
+        $day = now()->subDay()->format('d M');
+
+        Livewire::test(ListLeads::class)
+            ->assertCanRenderTableColumn('interest')
+            ->assertSee(['Mobile App', 'Not Contacted', 'Did Not Respond', 'No notes'])
+            ->assertTableColumnStateSet('client_notes', 'Prefers evening calls', $noted)
+            ->assertTableColumnHasDescription('client_notes', "{$day}, Phone Call: Asked for a demo", $noted)
+            ->assertTableColumnStateSet('client_notes', now()->format('d M').', Phone Call: Phone was off', $called)
+            ->assertTableColumnStateSet('client_notes', null, $new);
+    }
+
     public function test_an_interaction_finishes_the_chosen_tasks_only(): void
     {
         $lead = Lead::factory()->create();

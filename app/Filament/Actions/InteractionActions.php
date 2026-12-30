@@ -170,7 +170,7 @@ class InteractionActions
     private static function stageAfterTalking(Lead|Client $business): array
     {
         return $business instanceof Lead
-            ? ['stage' => in_array($business->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $business->stage]
+            ? ['stage' => $business->stage->afterTalking()]
             : [];
     }
 

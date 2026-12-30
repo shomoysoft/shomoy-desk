@@ -9,6 +9,7 @@ use Filament\Support\Contracts\HasLabel;
 enum LeadStage: string implements HasColor, HasLabel
 {
     case New = 'new';
+    case NoResponse = 'no_response';
     case Contacted = 'contacted';
     case Interested = 'interested';
     case MeetingScheduled = 'meeting_scheduled';
@@ -22,7 +23,8 @@ enum LeadStage: string implements HasColor, HasLabel
     public function getLabel(): string
     {
         return match ($this) {
-            self::New => 'New Lead',
+            self::New => 'Not Contacted',
+            self::NoResponse => 'Did Not Respond',
             self::Contacted => 'Contacted',
             self::Interested => 'Interested',
             self::MeetingScheduled => 'Meeting Scheduled',
@@ -41,7 +43,7 @@ enum LeadStage: string implements HasColor, HasLabel
             self::New, self::FollowUpLater => 'gray',
             self::Contacted, self::Interested => 'info',
             self::MeetingScheduled, self::RequirementsCollected => 'primary',
-            self::ProposalSent, self::Negotiation => 'warning',
+            self::NoResponse, self::ProposalSent, self::Negotiation => 'warning',
             self::Won => 'success',
             self::Lost => 'danger',
         };
@@ -56,6 +58,12 @@ enum LeadStage: string implements HasColor, HasLabel
     public function isOpen(): bool
     {
         return ! in_array($this, [self::Won, self::Lost], true);
+    }
+
+    /** The status after a conversation, unless another one is chosen. */
+    public function afterTalking(): self
+    {
+        return in_array($this, [self::New, self::NoResponse, self::Lost], true) ? self::Contacted : $this;
     }
 
     public function isBefore(self $other): bool

@@ -264,7 +264,7 @@ class LeadResource extends Resource
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query
-                ->with(['assignee', 'participants'])
+                ->with(['assignee', 'participants', 'latestCommunication'])
                 ->withNextTask()
                 ->withMax(['activities as last_contact_at' => fn (Builder $q) => $q->held()->whereIn('type', ActivityType::contacts())], 'happened_at'))
             ->defaultSort(fn (Builder $query) => $query->orderByRaw('next_task_at IS NULL')->orderBy('next_task_at')->orderByDesc('id'))
@@ -272,8 +272,12 @@ class LeadResource extends Resource
                 TextColumn::make('name')->label('Lead')->searchable(['name', 'business_name'])->sortable()->weight('bold')
                     ->description(fn (Lead $record) => $record->business_name),
                 TextColumn::make('phone')->searchable(['phone', 'whatsapp'])->placeholder('—'),
-                TextColumn::make('interest')->label('Service')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('interest')->label('Service')->placeholder('—')->searchable()->wrap()->toggleable(),
                 TextColumn::make('stage')->label('Status')->badge(),
+                TextColumn::make('client_notes')->label('Notes')->placeholder('No notes')->wrap()->toggleable()
+                    ->state(fn (Lead $record) => Str::limit(static::noteLines($record)[0] ?? '', 90) ?: null)
+                    ->description(fn (Lead $record) => Str::limit(static::noteLines($record)[1] ?? '', 90) ?: null)
+                    ->tooltip(fn (Lead $record) => Str::limit(implode(' | ', static::noteLines($record)), 600) ?: null),
                 TextColumn::make('next_task_at')->label('Next task')->date('d M Y')->placeholder('—')->sortable()
                     ->color(fn (Lead $record) => $record->isFollowUpOverdue() ? 'danger' : null)
                     ->description(fn (Lead $record) => $record->nextTask
@@ -306,6 +310,17 @@ class LeadResource extends Resource
             ->toolbarActions([
                 AssignAction::make(),
             ]);
+    }
+
+    /** The general notes and what was written after the last conversation, leaving out what is empty. @return array<int, string> */
+    private static function noteLines(Lead $lead): array
+    {
+        $latest = $lead->latestCommunication;
+
+        return array_values(array_filter([
+            Str::squish($lead->notes ?? ''),
+            $latest ? "{$latest->happened_at->format('d M')}, {$latest->type->getLabel()}: ".Str::squish($latest->description) : null,
+        ]));
     }
 
     public static function getPages(): array

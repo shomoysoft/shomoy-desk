@@ -116,7 +116,7 @@ class TaskActions
         $business->logContact(
             type: $type,
             summary: $notes,
-            stage: $business->stage === LeadStage::New ? LeadStage::Contacted : $business->stage,
+            stage: $business->stage === LeadStage::Lost ? LeadStage::Lost : $business->stage->afterTalking(),
             lostReason: $business->lost_reason,
             at: $meeting?->heldAt(),
             details: $details,

@@ -99,6 +99,15 @@ class Lead extends Model
         return $this->hasOne(Task::class)->ofMany(['due_at' => 'min', 'id' => 'min'], fn (Builder $query) => $query->open());
     }
 
+    /** The last conversation or note that someone wrote down. */
+    public function latestCommunication(): HasOne
+    {
+        return $this->hasOne(Activity::class)->ofMany(
+            ['happened_at' => 'max', 'id' => 'max'],
+            fn (Builder $query) => $query->held()->whereIn('type', array_keys(ActivityType::manual())),
+        );
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
@@ -322,8 +331,7 @@ class Lead extends Model
         ?Activity $meeting = null,
         ?array $staffIds = null,
     ): void {
-        // Talking to a new or lost lead makes it "Contacted" unless another status was chosen.
-        $stage ??= in_array($this->stage, [LeadStage::New, LeadStage::Lost], true) ? LeadStage::Contacted : $this->stage;
+        $stage ??= $this->stage->afterTalking();
 
         DB::transaction(function () use ($type, $summary, $nextFollowUp, $clientNotes, $nextAction, $stage, $lostReason, $at, $details, $contactIds, $files, $meeting, $staffIds) {
             $this->recordInteraction([
