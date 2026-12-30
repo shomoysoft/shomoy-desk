@@ -27,6 +27,10 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('')
+            // Links and saved forms swap only the page content (Livewire wire:navigate) instead of reloading everything.
+            // Files are opened and downloaded by the browser itself.
+            ->spa()
+            ->spaUrlExceptions(fn (): array => [url('/files/*')])
             ->login()
             ->passwordReset()
             ->profile()
@@ -42,6 +46,9 @@ class AdminPanelProvider extends PanelProvider
                     button, [role="button"], a.fi-btn, .fi-link, .fi-icon-btn, .fi-dropdown-list-item,
                     .fi-tabs-item, .fi-sidebar-item-btn, .fi-ta-record[wire\:click], select,
                     input[type="checkbox"], input[type="radio"], summary { cursor: pointer; }
+                    .status-option { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
+                    .status-option::before { content: ''; width: .5rem; height: .5rem; border-radius: 9999px; background: var(--status-color); flex: none; }
+                    .fi-ta-select .fi-dropdown-panel { min-width: 14rem; max-height: min(28rem, 55vh) !important; }
                     .planned-row { box-shadow: inset 3px 0 0 var(--info-500); }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }
                 </style>

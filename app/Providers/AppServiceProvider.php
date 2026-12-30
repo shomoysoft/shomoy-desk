@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Proposal;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Filters\SelectFilter;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\ServiceProvider;
 
@@ -23,5 +25,9 @@ class AppServiceProvider extends ServiceProvider
             'payment_request' => PaymentRequest::class,
             'payment' => Payment::class,
         ]);
+
+        // The same dropdown everywhere, instead of the plain one of the browser.
+        Select::configureUsing(fn (Select $select) => $select->native(false));
+        SelectFilter::configureUsing(fn (SelectFilter $filter) => $filter->native(false));
     }
 }

@@ -35,6 +35,7 @@ use App\Models\User;
 use App\Services\DocumentGenerator;
 use Database\Seeders\DemoSeeder;
 use Filament\Actions\Testing\TestAction;
+use Filament\Support\Facades\FilamentView;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -270,5 +271,15 @@ class AdminPanelTest extends TestCase
         $this->actingAs(User::factory()->create(['is_active' => false]))
             ->get('/')
             ->assertForbidden();
+    }
+
+    public function test_pages_open_without_a_full_reload_but_files_do_not(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get('/leads')->assertOk()->assertSeeHtml('wire:navigate');
+        $this->assertTrue(FilamentView::hasSpaMode(url('/leads/1')));
+        $this->assertFalse(FilamentView::hasSpaMode(route('documents.show', 1)));
+        $this->assertFalse(FilamentView::hasSpaMode(route('documents.download', 1)));
     }
 }

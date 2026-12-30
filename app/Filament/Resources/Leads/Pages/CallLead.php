@@ -31,6 +31,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -172,7 +173,8 @@ class CallLead extends Page
 
         Notification::make()->title('Call saved')->success()->send();
         $this->rememberData();
-        $this->redirect(LeadResource::getUrl('view', ['record' => $this->getRecord()]));
+        $url = LeadResource::getUrl('view', ['record' => $this->getRecord()]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     private function saveAnswer(string $key, ?string $text): void

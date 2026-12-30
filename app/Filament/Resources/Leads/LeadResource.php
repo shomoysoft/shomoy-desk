@@ -232,7 +232,7 @@ class LeadResource extends Resource
                         $record->assignee ? "Assigned to {$record->assignee->name}" : 'Not assigned', static::outcome($record),
                     ])))
                     ->tooltip(fn (Lead $record) => static::fullText($record->businessName())),
-                SelectColumn::make('stage')->label('Status')->options(LeadStage::class)->selectablePlaceholder(false)->sortable()
+                SelectColumn::make('stage')->label('Status')->options(static::statusOptions())->allowOptionsHtml()->native(false)->selectablePlaceholder(false)->sortable()
                     ->extraAttributes(['style' => 'min-width: 10.5rem'])
                     ->disabled(fn (Lead $record) => ! auth()->user()->can('update', $record))
                     ->afterStateUpdated(fn (Lead $record) => Notification::make()->title("Status changed to {$record->stage->getLabel()}")->success()->send()),
@@ -293,6 +293,14 @@ class LeadResource extends Resource
             $lead->isConverted() => 'Converted to client',
             default => null,
         };
+    }
+
+    /** Every status with a dot in its colour. @return array<string, string> */
+    private static function statusOptions(): array
+    {
+        return collect(LeadStage::cases())->mapWithKeys(fn (LeadStage $stage) => [
+            $stage->value => '<span class="status-option" style="--status-color: var(--'.$stage->getColor().'-500)">'.e($stage->getLabel()).'</span>',
+        ])->all();
     }
 
     /** The general notes and what was written after the last conversation, leaving out what is empty. @return array<int, string> */
