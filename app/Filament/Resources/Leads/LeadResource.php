@@ -86,6 +86,7 @@ class LeadResource extends Resource
             ->components([
                 Group::make([
                     static::business(),
+                    BusinessProfile::panel(ContactsRelationManager::class, ViewLead::class),
                     static::answers(),
                     BusinessProfile::panel(InteractionsRelationManager::class, ViewLead::class),
                     BusinessProfile::panel(FilesRelationManager::class, ViewLead::class),
@@ -95,9 +96,6 @@ class LeadResource extends Resource
                     static::contact(),
                 ]),
                 Group::make([
-                    // Most leads have one contact person, who is shown above.
-                    BusinessProfile::panel(ContactsRelationManager::class, ViewLead::class)
-                        ->visible(fn (Lead $record) => $record->contacts()->count() > 1),
                     BusinessProfile::panel(ProposalsRelationManager::class, ViewLead::class)
                         ->visible(fn (Lead $record) => $record->isConverted() && auth()->user()->can('viewAny', Proposal::class)),
                     static::earlierNotes(),

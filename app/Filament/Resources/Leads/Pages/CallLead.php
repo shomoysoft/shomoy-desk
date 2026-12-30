@@ -10,6 +10,7 @@ use App\Filament\Actions\LeadActions;
 use App\Filament\Forms\BusinessFields;
 use App\Filament\Resources\Leads\LeadResource;
 use App\Models\Activity;
+use App\Models\Contact;
 use App\Models\LeadQuestion;
 use App\Models\LeadQuestionAnswer;
 use App\Models\Question;
@@ -126,7 +127,7 @@ class CallLead extends Page
             Group::make($this->questionSections())->columnSpan(['lg' => 2]),
             Group::make([
                 Section::make('What they need')->compact()->schema([
-                    TextEntry::make('person')->label('Contact person')->state($this->getRecord()->name ?: null)->placeholder('—'),
+                    TextEntry::make('people')->label('Contacts')->listWithLineBreaks()->state($this->people())->placeholder('—'),
                     TextEntry::make('services')->label('Service they need')->badge()->state($this->getRecord()->services())->placeholder('Not known yet'),
                     TextEntry::make('solution')->label('Details')->state($this->getRecord()->solution_needed)->visible(filled($this->getRecord()->solution_needed)),
                 ]),
@@ -212,6 +213,17 @@ class CallLead extends Page
                 $this->answerIds[$key] = $asked->answers()->value('id');
             }
         });
+    }
+
+    /** Everyone who may be on the phone, the primary contact first. @return array<int, string> */
+    private function people(): array
+    {
+        $lead = $this->getRecord();
+
+        return $lead->contacts()->active()->orderBy('id')->get()
+            ->sortByDesc(fn (Contact $contact) => $contact->id === $lead->primary_contact_id)
+            ->map(fn (Contact $contact) => implode(' – ', array_filter([$contact->label(), $contact->phone ?: $contact->whatsapp])))
+            ->values()->all();
     }
 
     /** @return array<int, Component> */

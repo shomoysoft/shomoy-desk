@@ -113,6 +113,23 @@ class BusinessProfileTest extends TestCase
         $this->assertSame(2, $lead->contacts()->count());
     }
 
+    public function test_more_contacts_can_be_added_to_a_lead_that_has_only_one(): void
+    {
+        $lead = Lead::factory()->create(['name' => 'Karim', 'phone' => '01711111111']);
+        $this->get(LeadResource::getUrl('view', ['record' => $lead]))->assertOk()->assertSeeLivewire(ContactsRelationManager::class);
+
+        foreach ([['Rahim', 'Accounts Manager', '01722222222'], ['Selim', 'Store Keeper', '01733333333']] as [$name, $designation, $phone]) {
+            $this->tab(ContactsRelationManager::class, $lead)
+                ->callAction(TestAction::make('create')->table(), data: ['name' => $name, 'designation' => $designation, 'phone' => $phone, 'notes' => 'Call after 5 PM'])
+                ->assertHasNoFormErrors()
+                ->assertSee([$name, $designation, $phone, 'Call after 5 PM']);
+        }
+
+        $this->assertSame('Karim', $lead->refresh()->name);
+        $this->get(LeadResource::getUrl('call', ['record' => $lead]))->assertOk()
+            ->assertSeeInOrder(['Karim – 01711111111', 'Rahim (Accounts Manager) – 01722222222', 'Selim (Store Keeper) – 01733333333']);
+    }
+
     public function test_a_primary_contact_needs_a_phone_number(): void
     {
         $lead = Lead::factory()->create();
@@ -138,6 +155,7 @@ class BusinessProfileTest extends TestCase
             ->callAction(TestAction::make('deactivate')->table($manager));
 
         $this->assertFalse($manager->refresh()->is_active);
+        $this->tab(ContactsRelationManager::class, $client)->assertSee('Inactive');
         $this->tab(InteractionsRelationManager::class, $client)->assertSee('Former Manager');
 
         // Correcting the old interaction keeps the person on it.

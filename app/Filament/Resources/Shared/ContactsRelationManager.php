@@ -54,20 +54,18 @@ class ContactsRelationManager extends RelationManager
             ->emptyStateDescription('Add the owner first, then the managers you talk to.')
             ->columns([
                 TextColumn::make('name')->weight('bold')->searchable()
-                    ->description(fn (Contact $record) => $record->designation)
+                    ->description(fn (Contact $record) => implode(' · ', array_filter([
+                        $record->designation, $record->role?->getLabel(), $record->is_active ? null : 'Inactive',
+                    ])) ?: null)
                     ->icon(fn (Contact $record) => $isPrimary($record) ? Heroicon::Star : null)
                     ->iconColor('warning')
                     ->iconPosition(IconPosition::After)
                     ->tooltip(fn (Contact $record) => $isPrimary($record) ? 'Primary contact' : null),
-                TextColumn::make('role')->badge()->color('gray')->placeholder('—'),
                 TextColumn::make('phone')->searchable()->placeholder('—')->url(fn (?string $state) => $state ? "tel:{$state}" : null)
                     ->description(fn (Contact $record) => $record->whatsapp ? "WhatsApp: {$record->whatsapp}" : null),
                 TextColumn::make('email')->searchable()->placeholder('—')->url(fn (?string $state) => $state ? "mailto:{$state}" : null),
-                TextColumn::make('preferred_channel')->label('Prefers')->placeholder('—')->toggleable(),
-                TextColumn::make('is_active')->label('Status')->badge()
-                    ->formatStateUsing(fn (bool $state) => $state ? 'Active' : 'Inactive')
-                    ->color(fn (bool $state) => $state ? 'success' : 'gray'),
-                TextColumn::make('notes')->wrap()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('preferred_channel')->label('Prefers')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('notes')->wrap()->placeholder('—')->toggleable(),
             ])
             ->headerActions([
                 CreateAction::make()
