@@ -52,14 +52,14 @@ class BusinessFields
         ];
     }
 
-    /** A conversation that already took place. @return array<int, Component> */
+    /** A call, chat or meeting that already took place. @return array<int, Component> */
     public static function interaction(?Activity $interaction = null): array
     {
         // An older interaction may have a type that can no longer be chosen for new ones.
         $types = ActivityType::interactions() + ($interaction ? [$interaction->type->value => $interaction->type->getLabel()] : []);
 
         return [
-            Select::make('type')->options($types)->default(ActivityType::Call->value)->required()->native(false),
+            Select::make('type')->label('How')->options($types)->default(ActivityType::Call->value)->required()->native(false),
             DateTimePicker::make('happened_at')->label('Date and time')->default(fn () => now())->required()->native(false)->seconds(false)
                 ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
             TextInput::make('subject')->label('Title')->placeholder('e.g. Discussed the stock module')->required()->maxLength(255)->columnSpanFull(),

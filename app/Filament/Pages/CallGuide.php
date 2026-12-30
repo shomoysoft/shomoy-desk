@@ -37,7 +37,7 @@ class CallGuide extends Page
             Section::make('1. Write it down during the call')
                 ->icon(Heroicon::OutlinedPencilSquare)
                 ->schema([
-                    Text::make('Open the lead and press "Start call". The questions are ready, and every answer is saved as you write. If you talked elsewhere, use "Add conversation" within five minutes.'),
+                    Text::make('Open the lead and press "Start call". The questions are ready, and every answer is saved as you write. If you talked elsewhere, use "Add call or meeting" within five minutes.'),
                 ]),
             Section::make('2. Never end a call without a next date')
                 ->icon(Heroicon::OutlinedCalendarDays)

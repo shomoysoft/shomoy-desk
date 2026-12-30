@@ -28,7 +28,7 @@ class BusinessProfile
             Tab::make('Contacts')->icon(Heroicon::OutlinedUsers)
                 ->badge(fn (Lead|Client $record) => $record->contacts()->count() ?: null)
                 ->schema([static::panel(ContactsRelationManager::class, $page)]),
-            Tab::make('Conversations')->icon(Heroicon::OutlinedChatBubbleLeftRight)
+            Tab::make('History')->icon(Heroicon::OutlinedChatBubbleLeftRight)
                 ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
                 ->schema([static::panel(InteractionsRelationManager::class, $page)]),
         ];
@@ -75,12 +75,12 @@ class BusinessProfile
 
     public static function recentInteractions(): Section
     {
-        return Section::make('Recent conversations')
+        return Section::make('Latest calls and meetings')
             ->icon(Heroicon::OutlinedChatBubbleLeftRight)
             ->schema([
                 RepeatableEntry::make('recent_interactions')
                     ->hiddenLabel()
-                    ->placeholder('Nothing yet. Press "Add conversation" after every call, chat or meeting.')
+                    ->placeholder('Nothing yet. Press "Add call or meeting" after every call, chat or meeting.')
                     ->state(fn (Lead|Client $record) => $record->communications()->held()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3)->get())
                     ->columns(3)
                     ->schema([

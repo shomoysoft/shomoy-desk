@@ -41,7 +41,7 @@ class ScheduleActions
             ->icon(Heroicon::OutlinedCheckCircle)
             ->color('success')
             ->modalHeading(fn (Activity $record) => "{$record->title()} done?")
-            ->modalDescription('If you talked, write it down as well with "Start call" or "Add conversation".')
+            ->modalDescription('If you talked, write it down as well with "Start call" or "Add call or meeting".')
             ->modalSubmitActionLabel('Mark as done');
     }
 

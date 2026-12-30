@@ -83,7 +83,7 @@ class BusinessProfileTest extends TestCase
         $client->update(['assigned_to' => $colleague->id]);
         $this->actingAs($colleague);
         $this->get(ClientResource::getUrl('view', ['record' => $client]))->assertOk()
-            ->assertSee(['Metal sheet cutting', 'Mr. Yen', 'The Accounts Manager', 'See the workshop', 'In Person', $this->user->name])
+            ->assertSee(['Metal sheet cutting', 'Mr. Yen', 'The Accounts Manager', 'See the workshop', 'Meeting in Person', $this->user->name])
             ->assertSeeInOrder(['Inventory calculation', 'Management system'])
             ->assertDontSee(['Add task', 'Requirements']);
         Livewire::test(FollowUps::class)->assertCanSeeTableRecords([$client->activities()->planned()->sole()]);

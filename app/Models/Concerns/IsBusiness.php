@@ -173,7 +173,8 @@ trait IsBusiness
         }
 
         if (blank($details['name'])) {
-            $details['name'] = $primary?->name ?? $this->businessName();
+            $isCleared = $this->wasChanged(array_search('name', static::contactColumns(), true));
+            $details['name'] = ($isCleared ? $this->businessName() : null) ?: $primary?->name ?? $this->businessName();
         }
 
         if ($primary) {

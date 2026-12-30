@@ -91,6 +91,22 @@ class LeadTest extends TestCase
         $this->assertSame(['', 'Karim & Sons'], [$lead->refresh()->name, $lead->primaryContact->name]);
     }
 
+    public function test_the_name_of_the_contact_person_can_be_cleared(): void
+    {
+        $lead = Lead::factory()->create(['business_name' => 'Karim Traders', 'name' => 'Karim', 'phone' => '01711111111']);
+
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])
+            ->callAction(TestAction::make('editContact')->schemaComponent('contact', 'infolist'), data: ['name' => null])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(['', 'Karim Traders', '01711111111'], [$lead->refresh()->name, $lead->primaryContact->name, $lead->primaryContact->phone]);
+        $this->assertSame(1, $lead->contacts()->count());
+
+        // Changing something else later does not bring it back either.
+        $lead->update(['phone' => '01722222222']);
+        $this->assertSame(['', '01722222222'], [$lead->refresh()->name, $lead->primaryContact->phone]);
+    }
+
     public function test_the_lead_information_is_saved_and_older_answers_are_kept(): void
     {
         $lead = Lead::factory()->create(['interest' => 'Website, Mobile App', 'problems' => 'Dues are forgotten', 'required_features' => 'Print invoices']);
@@ -118,7 +134,7 @@ class LeadTest extends TestCase
     public function test_every_interaction_is_saved_separately_and_listed_newest_first(): void
     {
         $lead = Lead::factory()->create();
-        $types = ['meeting', 'call', 'whatsapp', 'email', 'other'];
+        $types = ['meeting', 'online_meeting', 'call', 'whatsapp', 'email', 'other'];
 
         foreach ($types as $i => $type) {
             Livewire::test(InteractionsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
@@ -132,7 +148,7 @@ class LeadTest extends TestCase
         $records = $lead->communications()->latest('happened_at')->get();
         $this->assertSame(array_reverse($types), $records->map(fn (Activity $record) => $record->type->value)->all());
         $this->assertSame(['Title other', 'Notes other', auth()->id()], [$records[0]->subject, $records[0]->description, $records[0]->user_id]);
-        $this->assertTrue($records[0]->happened_at->equalTo(now()->subDays(5)->startOfMinute()));
+        $this->assertTrue($records[0]->happened_at->equalTo(now()->subDays(4)->startOfMinute()));
         $this->assertSame(LeadStage::Contacted, $lead->refresh()->stage);
         Livewire::test(InteractionsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
             ->assertCanSeeTableRecords($records, inOrder: true);

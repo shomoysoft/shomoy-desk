@@ -157,7 +157,7 @@ class ScheduleTest extends TestCase
 
         $this->assertTrue($lead->activities()->planned()->sole()->is($meeting));
         $this->assertSame(['2027-01-15 11:00:00', 'Show stock'], [$meeting->refresh()->happened_at->toDateTimeString(), $meeting->agenda]);
-        $this->assertSame(1, $lead->activities()->where('description', 'Google Meet / Online moved from 09 Jan 2027, 10:00 AM to 15 Jan 2027, 11:00 AM')->count());
+        $this->assertSame(1, $lead->activities()->where('description', 'Google Meet moved from 09 Jan 2027, 10:00 AM to 15 Jan 2027, 11:00 AM')->count());
     }
 
     public function test_the_history_shows_interactions_and_schedules_together(): void

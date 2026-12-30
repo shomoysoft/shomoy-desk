@@ -131,7 +131,7 @@ class CallLead extends Page
                     TextEntry::make('services')->label('Service they need')->badge()->state($this->getRecord()->services())->placeholder('Not known yet'),
                     TextEntry::make('solution')->label('Details')->state($this->getRecord()->solution_needed)->visible(filled($this->getRecord()->solution_needed)),
                 ]),
-                Section::make('This conversation')->compact()->schema([
+                Section::make('Notes from this call')->compact()->schema([
                     Select::make('type')->label('How')->options(ActivityType::interactions())->required()->native(false),
                     Textarea::make('notes')->placeholder('Anything else they said, or "No answer"')->rows(5)->maxLength(self::MAX_LENGTH)
                         ->required(fn () => $this->answerIds === [])

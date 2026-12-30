@@ -31,7 +31,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\On;
 
 /**
- * Every conversation with a lead or client, and every planned contact, as one timeline with the newest first.
+ * Every call, chat and meeting with a lead or client, and every planned contact, as one timeline with the newest first.
  *
  * @property Lead|Client $ownerRecord
  */
@@ -52,7 +52,7 @@ class InteractionsRelationManager extends RelationManager
         $isInteraction = fn (Activity $record) => ! $record->is_planned && array_key_exists($record->type->value, ActivityType::manual());
 
         return $table
-            ->modelLabel('conversation')
+            ->modelLabel('call or meeting')
             ->recordTitle(fn (Activity $record) => $record->title())
             ->modifyQueryUsing(fn (Builder $query) => $query
                 ->when($this->ownerRecord instanceof Client, fn (Builder $q) => $q->visibleTo(auth()->user()))
@@ -94,7 +94,7 @@ class InteractionsRelationManager extends RelationManager
             ->filters([
                 SelectFilter::make('show')
                     ->options(['all' => 'Everything, with status changes and uploads'])
-                    ->placeholder('Conversations and planned contacts')
+                    ->placeholder('Calls, meetings and planned contacts')
                     ->query(fn (Builder $query, array $data) => ($data['value'] ?? null) === 'all'
                         ? $query
                         : $query->whereIn('type', array_keys(ActivityType::manual()))),
@@ -112,7 +112,7 @@ class InteractionsRelationManager extends RelationManager
                     ->schema(fn (Activity $record) => [Grid::make(2)->schema(BusinessFields::interaction($record))])
                     ->after(fn () => $this->dispatch('profile-updated')),
                 DeleteAction::make()->iconButton()->visible($isInteraction)
-                    ->modalDescription('Only delete conversations added by mistake. Attachments stay under the documents.')
+                    ->modalDescription('Only delete what was added by mistake. Attachments stay under the documents.')
                     ->after(fn () => $this->dispatch('profile-updated')),
             ])
             ->paginated([10, 25, 50]);
