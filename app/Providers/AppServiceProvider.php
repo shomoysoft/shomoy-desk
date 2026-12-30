@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Proposal;
+use App\Models\User;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Tables\Filters\SelectFilter;
@@ -22,6 +23,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // Short names in documents.documentable_type instead of class names.
         Relation::enforceMorphMap([
+            'user' => User::class,
             'proposal' => Proposal::class,
             'payment_request' => PaymentRequest::class,
             'payment' => Payment::class,

@@ -21,6 +21,25 @@ services:
     env_file:
       - ../.env.docker
 
+  # Runs the timed jobs in routes/console.php (the meeting reminders). It skips the
+  # entrypoint: migrations and caches are the task of "app" only.
+  scheduler:
+    image: ghcr.io/shomoysoft/shomoysoft-manager-app:${IMAGE_TAG:-latest}
+    entrypoint: ["php", "artisan", "schedule:work"]
+    command: []
+    init: true
+    restart: unless-stopped
+    volumes:
+      - storage-data:/var/www/html/storage
+    environment:
+      DB_HOST: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ../.env.docker
+    depends_on:
+      - app
+
   nginx:
     image: ghcr.io/shomoysoft/shomoysoft-manager-nginx:${IMAGE_TAG:-latest}
     build:

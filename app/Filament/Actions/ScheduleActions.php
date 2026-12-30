@@ -27,7 +27,7 @@ class ScheduleActions
             ->label('Schedule meeting')
             ->icon(Heroicon::OutlinedCalendarDays)
             ->modalHeading(fn (Lead|Client $record) => "Schedule a meeting with {$record->businessName()}")
-            ->modalDescription('A phone call counts as a meeting too. It is listed on the dashboard until you write the notes, move it or cancel it.')
+            ->modalDescription('A phone call counts as a meeting too. The assigned person gets a reminder in the bell 30 minutes before. It is listed on the dashboard until you write the notes, move it or cancel it.')
             ->modalSubmitActionLabel('Schedule')
             ->schema([Grid::make(2)->schema(BusinessFields::schedule())])
             ->action(function (Lead|Client $record, array $data): void {

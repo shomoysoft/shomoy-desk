@@ -34,6 +34,8 @@ class AdminPanelProvider extends PanelProvider
             ->login()
             ->passwordReset()
             ->profile()
+            // The bell with the meeting reminders; it looks for new ones every 30 seconds.
+            ->databaseNotifications()
             ->brandName('Shomoysoft Manager')
             ->colors([
                 'primary' => Color::Indigo,
@@ -61,6 +63,12 @@ class AdminPanelProvider extends PanelProvider
                     .planned-row { box-shadow: inset 3px 0 0 var(--info-500); }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }
                 </style>
+                <script>
+                    // Opening a lead from the bell leaves the page in place, so close the list of notifications.
+                    document.addEventListener('livewire:navigated', () => window.dispatchEvent(
+                        new CustomEvent('close-modal', { detail: { id: 'database-notifications' } }),
+                    ));
+                </script>
                 HTML)
             ->navigationGroups([
                 NavigationGroup::make('CRM'),

@@ -26,10 +26,13 @@ use Illuminate\Support\Str;
  */
 #[Fillable([
     'client_id', 'project_id', 'lead_id', 'user_id', 'type', 'is_planned', 'schedule_kind', 'schedule_status', 'direction', 'subject', 'agenda',
-    'description', 'client_notes', 'our_questions', 'decisions', 'next_action', 'follow_up_date', 'happened_at',
+    'description', 'client_notes', 'our_questions', 'decisions', 'next_action', 'follow_up_date', 'happened_at', 'reminded_at',
 ])]
 class Activity extends Model
 {
+    /** How long before a meeting its reminder is sent. */
+    public const REMINDER_MINUTES = 30;
+
     protected $attributes = [
         'is_planned' => false,
     ];
@@ -44,6 +47,7 @@ class Activity extends Model
             'direction' => InteractionDirection::class,
             'happened_at' => 'datetime',
             'follow_up_date' => 'date',
+            'reminded_at' => 'datetime',
         ];
     }
 
@@ -95,6 +99,17 @@ class Activity extends Model
     }
 
     /**
+     * Meetings that start soon and nobody was reminded of yet.
+     *
+     * @param  Builder<Activity>  $query
+     */
+    public function scopeNeedsReminder(Builder $query): void
+    {
+        $query->planned()->whereNull('reminded_at')
+            ->whereBetween('happened_at', [now()->startOfMinute(), now()->addMinutes(self::REMINDER_MINUTES)]);
+    }
+
+    /**
      * Leaves out all schedules.
      *
      * @param  Builder<Activity>  $query
@@ -135,6 +150,20 @@ class Activity extends Model
     public function isPending(): bool
     {
         return $this->is_planned && $this->schedule_status === ScheduleStatus::Planned;
+    }
+
+    /** The lead or client this user can open. What was planned on a lead that became a client belongs to both. */
+    public function businessFor(User $user): Lead|Client|null
+    {
+        return collect([$this->lead, $this->client])->filter()
+            ->first(fn (Lead|Client $business) => $user->can('view', $business));
+    }
+
+    /** Whoever the client or lead is assigned to, otherwise whoever scheduled the meeting. */
+    public function personToRemind(): ?User
+    {
+        return collect([$this->client?->assignee, $this->lead?->assignee, $this->user])->filter()
+            ->first(fn (User $user) => $user->is_active && $this->businessFor($user));
     }
 
     /** The meeting took place: the same entry now holds what was said, and counts as an interaction. */
@@ -188,6 +217,7 @@ class Activity extends Model
             $schedule->update(['schedule_kind' => ScheduleKind::forMethod($method), 'type' => $method, 'happened_at' => $at, 'agenda' => $note]);
 
             if (! $before->equalTo($at)) {
+                $schedule->update(['reminded_at' => null]);
                 static::log(
                     "{$schedule->title()} moved from {$before->format('d M Y, h:i A')} to {$at->format('d M Y, h:i A')}",
                     project: $schedule->project,
