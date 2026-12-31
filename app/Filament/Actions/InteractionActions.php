@@ -27,9 +27,9 @@ class InteractionActions
             ->modalHeading(fn (Lead|Client $record) => "Add a past meeting with {$record->businessName()}")
             ->modalDescription('For a talk that was not scheduled. If it was, use the green tick next to that meeting.')
             ->modalSubmitActionLabel('Save')
-            ->schema([Grid::make(2)->schema(BusinessFields::interaction())])
+            ->schema(fn (Lead|Client $record) => [Grid::make(2)->schema(BusinessFields::interaction($record))])
             ->action(function (Lead|Client $record, array $data): void {
-                $record->recordInteraction(Arr::only($data, ['type', 'happened_at', 'subject', 'description']));
+                $record->recordInteraction(Arr::only($data, ['type', 'happened_at', 'subject', 'description']), $data['contact_ids'] ?? []);
 
                 Notification::make()->title('Meeting notes saved')->success()->send();
             })

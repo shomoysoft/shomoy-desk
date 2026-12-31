@@ -61,6 +61,11 @@ class AdminPanelProvider extends PanelProvider
                     .per-page-menu { width: 7rem !important; }
                     .fi-ta-select .fi-dropdown-panel { min-width: 14rem; max-height: min(28rem, 55vh) !important; }
                     .planned-row { box-shadow: inset 3px 0 0 var(--info-500); }
+                    .meeting-entry .fi-ta-col:not(:has(.fi-ta-text-item, .fi-ta-placeholder)) { display: none; }
+                    .meeting-head { flex-flow: row wrap !important; align-items: center !important; gap: .25rem 1.25rem; }
+                    .meeting-head > .fi-ta-col { flex: 0 1 auto !important; width: auto !important; }
+                    .planned-row .meeting-head { justify-content: center; }
+                    .planned-row .meeting-entry .fi-ta-text { text-align: center; }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }
                 </style>
                 <script>

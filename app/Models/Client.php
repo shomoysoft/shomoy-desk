@@ -125,6 +125,8 @@ class Client extends Model
 
         // The database refuses to delete a client that has tasks or requirements, or people we talked to.
         static::deleting(function (Client $client) {
+            // Meetings go with the client anyway; a person named in one cannot be deleted before it.
+            $client->activities()->delete();
             $client->contacts()->whereNotNull('lead_id')->update(['client_id' => null]);
             $client->contacts()->delete();
         });

@@ -18,6 +18,7 @@ use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /** Form fields for the contacts, interactions and schedules of a lead or client. */
@@ -54,9 +55,24 @@ class BusinessFields
         ];
     }
 
-    /** A call, chat or meeting that already took place. @return array<int, Component> */
-    public static function interaction(?Activity $interaction = null): array
+    /** Who a meeting is with. A new one starts with the primary contact; one that exists shows only who was recorded. */
+    public static function people(Lead|Client|Activity $for, string $name = 'contact_ids'): Select
     {
+        $chosen = $for instanceof Activity ? $for->contacts->modelKeys() : array_filter([$for->primary_contact_id]);
+        $contacts = ($for instanceof Activity ? $for->possibleContacts() : $for->contacts())
+            ->where(fn (Builder $query) => $query->where('is_active', true)->orWhereIn('contacts.id', $chosen))
+            ->orderBy('id')->get()
+            ->mapWithKeys(fn (Contact $contact) => [$contact->id => $contact->label()])->all();
+
+        return Select::make($name)->label('Contact person')->multiple()->options($contacts)->default($chosen)
+            ->placeholder('Primary contact')->native(false)->visible($contacts !== [])->columnSpanFull();
+    }
+
+    /** A call, chat or meeting that already took place. @return array<int, Component> */
+    public static function interaction(Lead|Client|Activity $for): array
+    {
+        $interaction = $for instanceof Activity ? $for : null;
+
         // An older interaction may have a type that can no longer be chosen for new ones.
         $types = ActivityType::interactions() + ($interaction ? [$interaction->type->value => $interaction->type->getLabel()] : []);
 
@@ -64,6 +80,7 @@ class BusinessFields
             Select::make('type')->label('How')->options($types)->default(ActivityType::Call->value)->required()->native(false),
             DateTimePicker::make('happened_at')->label('Date and time')->default(fn () => now())->required()->native(false)->seconds(false)
                 ->displayFormat('d M Y, h:i A')->maxDate(now()->endOfDay()),
+            static::people($for),
             TextInput::make('subject')->label('Title')->placeholder('e.g. Discussed the stock module')->required(! $interaction)->maxLength(255)->columnSpanFull(),
             Textarea::make('description')->label('Notes')->placeholder('What was discussed, what they asked for and what was agreed')
                 ->rows(8)->required()->maxLength(10000)->columnSpanFull(),
@@ -76,7 +93,7 @@ class BusinessFields
      * @param  bool  $optional  Only needed once a date, time or note is filled in
      * @return array<int, Component>
      */
-    public static function schedule(bool $optional = false): array
+    public static function schedule(Lead|Client|Activity $for, bool $optional = false): array
     {
         $required = fn (Get $get) => ! $optional || filled($get('date')) || filled($get('time')) || filled($get('agenda'));
 
@@ -89,6 +106,7 @@ class BusinessFields
                         $fail('Choose a time in the future.');
                     }
                 }]),
+            static::people($for),
             Textarea::make('agenda')->label('What for (optional)')->placeholder('e.g. Show the demo, ask about the budget')->rows(2)->maxLength(10000)->columnSpanFull(),
         ];
     }
@@ -100,6 +118,7 @@ class BusinessFields
             'method' => ActivityType::from($data['method']),
             'at' => static::scheduledAt($data['date'], $data['time']),
             'note' => $data['agenda'] ?? null,
+            'contactIds' => $data['contact_ids'] ?? [],
         ];
     }
 

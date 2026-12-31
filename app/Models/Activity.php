@@ -77,6 +77,22 @@ class Activity extends Model
         return $this->belongsToMany(Contact::class);
     }
 
+    /** The people of the lead or client. What was planned on a lead that became a client belongs to both. @return Builder<Contact> */
+    public function possibleContacts(): Builder
+    {
+        return Contact::query()->where(fn (Builder $query) => $query
+            ->when($this->lead_id, fn (Builder $q) => $q->orWhere('lead_id', $this->lead_id))
+            ->when($this->client_id, fn (Builder $q) => $q->orWhere('client_id', $this->client_id))
+            ->when(! $this->lead_id && ! $this->client_id, fn (Builder $q) => $q->whereRaw('1 = 0')));
+    }
+
+    /** @param  array<int, int|string>  $contactIds  People of another business are left out */
+    public function setContacts(array $contactIds): void
+    {
+        $this->contacts()->sync($this->possibleContacts()->whereKey($contactIds)->pluck('id'));
+        $this->unsetRelation('contacts');
+    }
+
     /** The colleagues who took part, or will. */
     public function staff(): BelongsToMany
     {
@@ -96,6 +112,16 @@ class Activity extends Model
     public function scopePlanned(Builder $query): void
     {
         $query->where('is_planned', true)->where('schedule_status', ScheduleStatus::Planned);
+    }
+
+    /**
+     * Puts the meetings that still have to be completed above everything else.
+     *
+     * @param  Builder<Activity>  $query
+     */
+    public function scopePendingFirst(Builder $query): void
+    {
+        $query->orderByRaw('case when is_planned = ? and schedule_status = ? then 0 else 1 end', [true, ScheduleStatus::Planned->value]);
     }
 
     /**
@@ -174,7 +200,7 @@ class Activity extends Model
 
             // Someone else closed it meanwhile. The notes are kept as a separate entry.
             if (! $schedule) {
-                return ($this->lead ?? $this->client)->recordInteraction(['type' => $method, 'description' => $notes]);
+                return ($this->lead ?? $this->client)->recordInteraction(['type' => $method, 'description' => $notes], $this->contacts->modelKeys());
             }
 
             $schedule->update([
@@ -203,10 +229,14 @@ class Activity extends Model
         $this->refresh();
     }
 
-    /** Change the plan. The timeline remembers the earlier date. */
-    public function reschedule(ActivityType $method, CarbonInterface $at, ?string $note = null): void
+    /**
+     * Change the plan. The timeline remembers the earlier date.
+     *
+     * @param  array<int, int|string>|null  $contactIds  Null keeps the people
+     */
+    public function reschedule(ActivityType $method, CarbonInterface $at, ?string $note = null, ?array $contactIds = null): void
     {
-        DB::transaction(function () use ($method, $at, $note) {
+        DB::transaction(function () use ($method, $at, $note, $contactIds) {
             $schedule = static::query()->planned()->lockForUpdate()->find($this->getKey());
 
             if (! $schedule) {
@@ -215,6 +245,10 @@ class Activity extends Model
 
             $before = $schedule->happened_at;
             $schedule->update(['schedule_kind' => ScheduleKind::forMethod($method), 'type' => $method, 'happened_at' => $at, 'agenda' => $note]);
+
+            if ($contactIds !== null) {
+                $schedule->setContacts($contactIds);
+            }
 
             if (! $before->equalTo($at)) {
                 $schedule->update(['reminded_at' => null]);

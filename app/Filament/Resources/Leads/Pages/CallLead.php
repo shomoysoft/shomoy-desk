@@ -75,11 +75,15 @@ class CallLead extends Page
     {
         $this->record = $this->resolveRecord($record);
         $this->planId = $this->record->nextSchedule?->id;
+        $primary = array_filter([$this->record->primary_contact_id]);
+        // A plan for another day is probably not this call.
+        $isPlanned = (bool) $this->record->nextSchedule?->happened_at->lte(now()->endOfDay());
 
         $this->form->fill([
             'type' => ActivityType::Call->value,
-            // A plan for another day is probably not this call.
-            'plan_done' => (bool) $this->record->nextSchedule?->happened_at->lte(now()->endOfDay()),
+            'talked_to' => ($isPlanned ? $this->record->nextSchedule->contacts->modelKeys() : []) ?: $primary,
+            'plan_done' => $isPlanned,
+            'contact_ids' => $primary,
             'method' => ActivityType::Call->value,
             'answers' => $this->questions()->map(fn (Question|LeadQuestion $question) => $question instanceof LeadQuestion ? $question->answers->first()?->answer : null)->all(),
         ]);
@@ -133,6 +137,7 @@ class CallLead extends Page
                 ]),
                 Section::make('Meeting notes')->compact()->schema([
                     Select::make('type')->label('How')->options(ActivityType::interactions())->required()->native(false),
+                    BusinessFields::people($this->getRecord(), 'talked_to'),
                     Textarea::make('notes')->placeholder('Anything else they said, or "No answer"')->rows(5)->maxLength(self::MAX_LENGTH)
                         ->required(fn () => $this->answerIds === [])
                         ->validationMessages(['required' => 'Write a note or answer at least one question.']),
@@ -141,7 +146,7 @@ class CallLead extends Page
                         ->visible(fn () => (bool) $this->plan()),
                 ]),
                 Section::make('Next meeting')->description('Leave the date empty if nothing was agreed.')->compact()->schema([
-                    Grid::make(2)->schema(BusinessFields::schedule(optional: true)),
+                    Grid::make(2)->schema(BusinessFields::schedule($this->getRecord(), optional: true)),
                 ]),
             ]),
         ]);
@@ -160,6 +165,7 @@ class CallLead extends Page
             $call = $plan
                 ? $plan->completeWithNotes(ActivityType::from($data['type']), $notes, now())
                 : $lead->recordInteraction(['type' => $data['type'], 'description' => $notes]);
+            $call->setContacts($data['talked_to'] ?? []);
             LeadQuestionAnswer::whereKey($this->answerIds)->update(['activity_id' => $call->id]);
 
             if (filled($data['date'])) {

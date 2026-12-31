@@ -105,21 +105,28 @@ trait IsBusiness
         return $this->tasks();
     }
 
-    /** Schedule a meeting, in whatever way it takes place. */
-    public function planSchedule(ActivityType $method, CarbonInterface $at, ?string $note = null): Activity
+    /**
+     * Schedule a meeting, in whatever way it takes place.
+     *
+     * @param  array<int, int|string>  $contactIds  Who it is with
+     */
+    public function planSchedule(ActivityType $method, CarbonInterface $at, ?string $note = null, array $contactIds = []): Activity
     {
-        $schedule = $this->activities()->create([
-            'type' => $method,
-            'is_planned' => true,
-            'schedule_kind' => ScheduleKind::forMethod($method),
-            'schedule_status' => ScheduleStatus::Planned,
-            'agenda' => $note,
-            'description' => '',
-            'happened_at' => $at,
-        ]);
-        $this->unsetRelation('nextSchedule');
+        return DB::transaction(function () use ($method, $at, $note, $contactIds) {
+            $schedule = $this->activities()->create([
+                'type' => $method,
+                'is_planned' => true,
+                'schedule_kind' => ScheduleKind::forMethod($method),
+                'schedule_status' => ScheduleStatus::Planned,
+                'agenda' => $note,
+                'description' => '',
+                'happened_at' => $at,
+            ]);
+            $schedule->setContacts($contactIds);
+            $this->unsetRelation('nextSchedule');
 
-        return $schedule;
+            return $schedule;
+        });
     }
 
     public function setPrimaryContact(Contact $contact): void
@@ -152,7 +159,7 @@ trait IsBusiness
     {
         return DB::transaction(function () use ($attributes, $contactIds) {
             $activity = $this->activities()->create($attributes);
-            $activity->contacts()->sync($this->contacts()->whereKey($contactIds)->pluck('id'));
+            $activity->setContacts($contactIds);
 
             // Talking to a lead again also reopens one that was lost.
             if ($this instanceof Lead && in_array($activity->type, ActivityType::contacts(), true)) {

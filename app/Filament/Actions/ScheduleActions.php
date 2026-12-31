@@ -29,7 +29,7 @@ class ScheduleActions
             ->modalHeading(fn (Lead|Client $record) => "Schedule a meeting with {$record->businessName()}")
             ->modalDescription('A phone call counts as a meeting too. The assigned person gets a reminder in the bell 30 minutes before. It is listed on the dashboard until you write the notes, move it or cancel it.')
             ->modalSubmitActionLabel('Schedule')
-            ->schema([Grid::make(2)->schema(BusinessFields::schedule())])
+            ->schema(fn (Lead|Client $record) => [Grid::make(2)->schema(BusinessFields::schedule($record))])
             ->action(function (Lead|Client $record, array $data): void {
                 $record->planSchedule(...BusinessFields::plannedValues($data));
 
@@ -110,8 +110,9 @@ class ScheduleActions
                 // A plan that was a task before has no method yet.
                 'method' => array_key_exists($record->type->value, ActivityType::methods()) ? $record->type->value : null,
                 'agenda' => $record->agenda,
+                'contact_ids' => $record->contacts->modelKeys(),
             ])
-            ->schema([Grid::make(2)->schema(BusinessFields::schedule())])
+            ->schema(fn (Activity $record) => [Grid::make(2)->schema(BusinessFields::schedule($record))])
             ->action(function (Activity $record, array $data): void {
                 $record->reschedule(...BusinessFields::plannedValues($data));
 

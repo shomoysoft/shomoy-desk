@@ -19,18 +19,19 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\Layout\Split;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Livewire\Attributes\On;
 
 /**
- * Every meeting with a lead or client, by phone, chat or in person: what was said and what is scheduled, the newest first.
+ * Every meeting with a lead or client, by phone, chat or in person: what is scheduled at the top, then what was said, both the newest first.
  *
  * @property Lead|Client $ownerRecord
  */
@@ -49,6 +50,7 @@ class InteractionsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         $isInteraction = fn (Activity $record) => ! $record->is_planned && array_key_exists($record->type->value, ActivityType::manual());
+        $color = fn (Activity $record) => $record->isPending() ? 'info' : null;
 
         return $table
             ->modelLabel('meeting')
@@ -57,38 +59,36 @@ class InteractionsRelationManager extends RelationManager
                 ->when($this->ownerRecord instanceof Client, fn (Builder $q) => $q->visibleTo(auth()->user()))
                 ->with(['user', 'lead', 'client', 'project.client', 'contacts', 'staff'])
                 ->withCount('attachments'))
-            ->defaultSort(fn (Builder $query) => $query->latest('happened_at')->latest('id'))
+            ->defaultSort(fn (Builder $query) => $query->pendingFirst()->latest('happened_at')->latest('id'))
             ->recordClasses(fn (Activity $record) => $record->isPending() ? 'planned-row' : null)
             ->emptyStateHeading('Nothing here yet')
             ->emptyStateDescription('The notes of every phone call, chat and meeting are kept here, together with the meetings that are scheduled.')
             ->columns([
-                Split::make([
+                Stack::make([
+                    // One line with who, when and how. For a meeting that is still to come it is in the middle, in another color.
                     Stack::make([
+                        TextColumn::make('contacts.name')->icon(Heroicon::OutlinedUser)->weight('bold')->color($color)->searchable()
+                            ->state(fn (Activity $record) => $this->people($record)),
+                        TextColumn::make('happened_at')->icon(Heroicon::OutlinedClock)->weight('bold')->color($color)->dateTime('d M Y, h:i A'),
                         TextColumn::make('type')->badge()
-                            ->state(fn (Activity $record) => $record->is_planned ? 'Meeting' : $record->type->getLabel())
-                            ->icon(fn (Activity $record) => $record->is_planned ? Heroicon::OutlinedCalendarDays : $record->type->getIcon())
-                            ->color(fn (Activity $record) => $record->is_planned ? 'info' : 'gray'),
+                            ->state(fn (Activity $record) => $record->is_planned ? ($record->type->methodLabel() ?? 'Meeting') : $record->type->getLabel())
+                            ->icon(fn (Activity $record) => $record->type->getIcon())
+                            ->color(fn (Activity $record) => $color($record) ?? 'gray'),
                         TextColumn::make('schedule_status')->badge(),
-                        TextColumn::make('happened_at')->dateTime('d M Y, h:i A'),
-                        TextColumn::make('user.name')->color('gray')->prefix('By ')->placeholder('System'),
-                    ])->space(1)->grow(false),
-                    Stack::make([
-                        TextColumn::make('subject')->weight('bold')->wrap()->searchable(),
-                        TextColumn::make('method')->icon(fn (Activity $record) => $record->type->getIcon())
-                            ->state(fn (Activity $record) => $record->is_planned ? $record->type->methodLabel() : null),
-                        static::text('agenda', 'For: '),
-                        static::text('description')->searchable(),
-                        // Only older entries have these.
-                        TextColumn::make('contacts.name')->icon('heroicon-o-users')->color('primary')->wrap()->searchable(),
-                        TextColumn::make('team')->icon('heroicon-o-identification')->color('gray')->wrap()
-                            ->state(fn (Activity $record) => $record->staff->isNotEmpty() ? 'Our team: '.$record->staff->pluck('name')->implode(', ') : null),
-                        static::text('client_notes', 'Client: '),
-                        static::text('decisions', 'Agreed: '),
-                        static::text('next_action', 'Next: '),
-                        TextColumn::make('attachments_count')->icon('heroicon-o-paper-clip')->color('gray')
-                            ->state(fn (Activity $record) => $record->attachments_count ? "{$record->attachments_count} attachment(s)" : null),
-                    ])->space(1),
-                ])->from('md'),
+                    ])->extraAttributes(['class' => 'meeting-head']),
+                    TextColumn::make('subject')->weight('bold')->color($color)->wrap()->searchable(),
+                    static::text('agenda', 'For: ')->color($color),
+                    static::text('description')->searchable(),
+                    // Only older entries have these.
+                    TextColumn::make('team')->icon('heroicon-o-identification')->color('gray')->wrap()
+                        ->state(fn (Activity $record) => $record->staff->isNotEmpty() ? 'Our team: '.$record->staff->pluck('name')->implode(', ') : null),
+                    static::text('client_notes', 'Client: '),
+                    static::text('decisions', 'Agreed: '),
+                    static::text('next_action', 'Next: '),
+                    TextColumn::make('attachments_count')->icon('heroicon-o-paper-clip')->color('gray')
+                        ->state(fn (Activity $record) => $record->attachments_count ? "{$record->attachments_count} attachment(s)" : null),
+                    TextColumn::make('user.name')->size('xs')->color('gray')->prefix('By ')->placeholder('System'),
+                ])->space(1)->extraAttributes(['class' => 'meeting-entry']),
             ])
             ->filters([
                 SelectFilter::make('show')
@@ -112,6 +112,11 @@ class InteractionsRelationManager extends RelationManager
                     ->extraModalFooterActions([InteractionActions::copy()]),
                 EditAction::make()->iconButton()->visible($isInteraction)
                     ->schema(fn (Activity $record) => [Grid::make(2)->schema(BusinessFields::interaction($record))])
+                    ->mutateRecordDataUsing(fn (Activity $record, array $data) => [...$data, 'contact_ids' => $record->contacts->modelKeys()])
+                    ->using(fn (Activity $record, array $data) => DB::transaction(function () use ($record, $data) {
+                        $record->update(Arr::except($data, 'contact_ids'));
+                        $record->setContacts($data['contact_ids'] ?? []);
+                    }))
                     ->after(fn () => $this->dispatch('profile-updated')),
                 ScheduleActions::delete()->iconButton()->tooltip('Delete')
                     ->visible(fn (Activity $record) => $record->is_planned || $isInteraction($record)),
@@ -153,6 +158,18 @@ class InteractionsRelationManager extends RelationManager
                     ]),
             ]),
         ];
+    }
+
+    /** Who the meeting is with. Without a recorded person it is the primary contact. @return array<int, string> */
+    private function people(Activity $record): array
+    {
+        if ($record->contacts->isNotEmpty()) {
+            return $record->contacts->pluck('name')->all();
+        }
+
+        return in_array($record->type, ActivityType::contacts(), true) || $record->is_planned
+            ? array_filter([$this->ownerRecord->primaryContact?->name])
+            : [];
     }
 
     private static function text(string $field, string $prefix = ''): TextColumn

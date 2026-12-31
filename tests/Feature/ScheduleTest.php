@@ -184,9 +184,95 @@ class ScheduleTest extends TestCase
 
         $this->history($lead)
             ->assertCanSeeTableRecords([$meeting, $lead->communications()->held()->sole()], inOrder: true)
-            ->assertSeeInOrder(['Meeting', 'Planned', 'Google Meet', 'Show stock', 'Phone Call', 'First call', 'Talked'])
+            ->assertSeeInOrder(['12 Jan 2027, 10:00 AM', 'Google Meet', 'Planned', 'Show stock', 'Phone Call', 'First call', 'Talked'])
             ->assertSee('planned-row')
             ->assertActionHidden(TestAction::make('edit')->table($meeting));
+    }
+
+    public function test_meetings_that_are_still_planned_are_listed_above_the_others_newest_first(): void
+    {
+        $lead = Lead::factory()->create();
+        $held = fn (int $days) => $lead->recordInteraction(['type' => ActivityType::Call, 'description' => 'Talked', 'happened_at' => now()->subDays($days)]);
+        $older = $held(3);
+        $passed = $this->meeting($lead, now()->subDays(5));
+        $newer = $held(1);
+        $soon = $this->meeting($lead, now()->addDay());
+        $later = $this->meeting($lead, now()->addWeek());
+        $cancelled = $this->meeting($lead, now()->addMonth());
+        $cancelled->closeSchedule(ScheduleStatus::Cancelled);
+
+        $this->history($lead)->assertCanSeeTableRecords([$later, $soon, $passed, $cancelled, $newer, $older], inOrder: true);
+    }
+
+    public function test_a_meeting_shows_who_it_is_with(): void
+    {
+        $lead = Lead::factory()->create(['name' => 'Rahim Uddin']);
+        $colleague = $lead->contacts()->create(['name' => 'Karim Mia']);
+        $planned = $this->meeting($lead);
+        $held = $lead->recordInteraction(['type' => ActivityType::Call, 'description' => 'Talked'], [$colleague->id]);
+        $note = $lead->recordInteraction(['type' => ActivityType::Note, 'description' => 'Internal']);
+
+        $this->history($lead)
+            ->assertTableColumnStateSet('contacts.name', ['Rahim Uddin'], $planned)
+            ->assertTableColumnStateSet('contacts.name', ['Karim Mia'], $held)
+            ->assertTableColumnStateSet('contacts.name', null, $note);
+    }
+
+    public function test_the_contact_person_is_chosen_when_scheduling_and_can_be_changed(): void
+    {
+        $lead = Lead::factory()->create(['name' => 'Rahim Uddin']);
+        $manager = $lead->contacts()->create(['name' => 'Karim Mia']);
+        $left = $lead->contacts()->create(['name' => 'Former Manager', 'is_active' => false]);
+        $data = ['method' => 'call', 'date' => '2027-01-12', 'time' => '15:30'];
+        $page = fn () => Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()]);
+
+        $page()->callAction('planSchedule', data: $data)->assertHasNoFormErrors();
+        $meeting = $lead->activities()->planned()->sole();
+        $this->assertSame([$lead->primary_contact_id], $meeting->contacts->modelKeys());
+
+        $page()->callAction('planSchedule', data: [...$data, 'contact_ids' => [$left->id]])->assertHasFormErrors(['contact_ids.0']);
+
+        $this->history($lead)
+            ->mountAction(TestAction::make('reschedule')->table($meeting))
+            ->assertSchemaStateSet(['contact_ids' => [$lead->primary_contact_id]])
+            ->fillForm(['contact_ids' => [$manager->id]])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertTableColumnStateSet('contacts.name', ['Karim Mia'], $meeting);
+
+        // Writing the notes keeps the person.
+        $this->history($lead)->callAction(TestAction::make('completeSchedule')->table($meeting), data: ['description' => 'Talked']);
+        $this->assertSame([$manager->id], $meeting->fresh()->contacts->modelKeys());
+    }
+
+    public function test_the_contact_person_of_a_past_meeting_is_chosen_and_can_be_corrected(): void
+    {
+        $lead = Lead::factory()->create();
+        $manager = $lead->contacts()->create(['name' => 'Karim Mia']);
+
+        $this->history($lead)
+            ->callAction(TestAction::make('addInteraction')->table(), data: ['subject' => 'Demo', 'description' => 'Talked', 'contact_ids' => [$manager->id]])
+            ->assertHasNoFormErrors();
+        $meeting = $lead->communications()->sole();
+        $this->assertSame([$manager->id], $meeting->contacts->modelKeys());
+
+        $this->history($lead)
+            ->callAction(TestAction::make('edit')->table($meeting), data: ['contact_ids' => [$lead->primary_contact_id, $manager->id]])
+            ->assertHasNoFormErrors();
+        $this->assertEqualsCanonicalizing([$lead->primary_contact_id, $manager->id], $meeting->fresh()->contacts->modelKeys());
+    }
+
+    public function test_a_lead_or_client_with_only_an_empty_plan_can_still_be_deleted(): void
+    {
+        foreach ([Lead::factory()->create(), Client::factory()->create()] as $business) {
+            $meeting = $business->planSchedule(ActivityType::Call, now()->addDay(), contactIds: [$business->primary_contact_id]);
+            $this->assertCount(1, $meeting->contacts);
+
+            $business->delete();
+
+            $this->assertModelMissing($business);
+            $this->assertModelMissing($meeting);
+        }
     }
 
     public function test_the_complete_text_of_a_meeting_can_be_copied(): void

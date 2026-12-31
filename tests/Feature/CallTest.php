@@ -106,6 +106,21 @@ class CallTest extends TestCase
         $this->assertSame('Wants a demo', $lead->communications()->held()->sole()->description);
     }
 
+    public function test_a_call_records_who_was_on_the_phone_and_who_the_next_meeting_is_with(): void
+    {
+        $lead = Lead::factory()->create();
+        $manager = $lead->contacts()->create(['name' => 'Karim Mia']);
+        $plan = $lead->planSchedule(ActivityType::Call, now()->addHour(), contactIds: [$manager->id]);
+
+        $this->callPage($lead)
+            ->assertSet('data.talked_to', [$manager->id])
+            ->fillForm(['notes' => 'Talked', 'method' => 'call', 'date' => '2027-01-12', 'time' => '15:30'])
+            ->call('finish')->assertHasNoFormErrors();
+
+        $this->assertSame([$manager->id], $plan->fresh()->contacts->modelKeys());
+        $this->assertSame([$lead->primary_contact_id], $lead->activities()->planned()->sole()->contacts->modelKeys());
+    }
+
     public function test_a_plan_for_another_day_stays_unless_the_user_says_it_is_done(): void
     {
         $lead = Lead::factory()->create();
