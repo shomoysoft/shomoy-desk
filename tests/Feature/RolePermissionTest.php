@@ -637,4 +637,19 @@ class RolePermissionTest extends TestCase
             ->get($receipt->viewUrl())
             ->assertForbidden();
     }
+
+    public function test_the_documents_of_a_lead_refresh_with_only_access_to_leads(): void
+    {
+        $employee = User::factory()->withPermissions(['leads' => ['view', 'create', 'edit']])->create();
+        $this->actingAs($employee);
+        $lead = Lead::factory()->create(['assigned_to' => $employee->id]);
+        $files = Livewire::test(FilesRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class]);
+
+        // Sent to the whole lead page after something is saved.
+        $files->dispatch('profile-updated')->assertOk();
+
+        // Not any more once the lead belongs to someone else.
+        $lead->update(['assigned_to' => User::factory()->create()->id]);
+        $files->dispatch('profile-updated')->assertForbidden();
+    }
 }

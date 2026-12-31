@@ -8,6 +8,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\On;
 
 /** Documents of a lead, collected or prepared by us. */
@@ -15,6 +16,12 @@ use Livewire\Attributes\On;
 class FilesRelationManager extends DocumentsRelationManager
 {
     protected static ?string $title = 'Client documents';
+
+    /** Access to a lead includes its documents, also without access to the documents section. */
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return auth()->user()->can('view', $ownerRecord);
+    }
 
     /** Details only: to change the file itself, delete it and upload again. */
     public function form(Schema $schema): Schema
