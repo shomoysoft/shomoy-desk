@@ -244,11 +244,13 @@ class ClientResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->weight('bold')
+                    ->wrap()
                     ->description(fn (Client $record) => $record->contact_person),
                 TextColumn::make('status')->badge(),
                 TextColumn::make('business_type')->searchable()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('phone')->searchable()->placeholder('—'),
-                TextColumn::make('email')->searchable()->placeholder('—')->toggleable(),
+                TextColumn::make('phone')->label('Phone and email')->searchable(['phone', 'email'])->placeholder('—')
+                    ->state(fn (Client $record) => $record->phone ?: $record->email)
+                    ->description(fn (Client $record) => $record->phone ? $record->email : null),
                 TextColumn::make('country')->formatStateUsing(fn (string $state) => Country::name($state))->placeholder('—')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('projects_count')->label('Projects')->sortable()->alignCenter()
                     ->visible(fn () => ProjectResource::canAccess()),
@@ -261,7 +263,7 @@ class ClientResource extends Resource
                     ->state(fn (Client $record) => max(0, (float) $record->total_value - (float) $record->total_received))
                     ->numeric(0)->prefix('৳')
                     ->color(fn ($state) => $state > 0 ? 'danger' : 'gray'),
-                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->toggleable()
+                TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->wrap()->toggleable()
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->filters([
@@ -271,8 +273,8 @@ class ClientResource extends Resource
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
+                ViewAction::make()->iconButton()->tooltip('View'),
+                EditAction::make()->iconButton()->tooltip('Edit'),
             ])
             ->toolbarActions([
                 AssignAction::make(),

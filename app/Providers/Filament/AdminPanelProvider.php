@@ -11,6 +11,7 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -49,6 +50,8 @@ class AdminPanelProvider extends PanelProvider
                 'brown' => Color::hex('#8b5a2b'),
                 'zinc' => Color::Zinc,
             ])
+            ->sidebarWidth('16rem')
+            ->maxContentWidth(Width::ScreenTwoExtraLarge)
             ->sidebarCollapsibleOnDesktop()
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => <<<'HTML'
@@ -60,6 +63,27 @@ class AdminPanelProvider extends PanelProvider
                         font-weight: 600; white-space: nowrap; color: #fff; background: var(--status-color); }
                     .per-page-menu { width: 7rem !important; }
                     .fi-ta-select .fi-dropdown-panel { min-width: 14rem; max-height: min(28rem, 55vh) !important; }
+                    /* Smaller text and spacing on computers, so that the lists fit without scrolling sideways. */
+                    @media (min-width: 64rem) { html { font-size: 14px; } }
+                    .fi-ta-table .fi-ta-cell .fi-ta-text:not(.fi-inline), .fi-ta-table .fi-ta-cell .fi-ta-select { padding: .625rem .5rem; }
+                    .fi-ta-table .fi-ta-header-cell { padding: .625rem .5rem; }
+                    .fi-ta-table .fi-ta-cell:has(.fi-ta-actions, .fi-ta-record-checkbox) { padding-block: .5rem; padding-inline: .5rem; }
+                    .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-cell:has(.fi-ta-actions, .fi-ta-record-checkbox)):first-of-type { padding-inline-start: 1.25rem; }
+                    .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-cell:has(.fi-ta-actions, .fi-ta-record-checkbox)):last-of-type { padding-inline-end: 1.25rem; }
+                    .fi-ta-content-ctn, .fi-sidebar-nav { scrollbar-width: thin; scrollbar-color: var(--gray-300) transparent; }
+                    .dark :is(.fi-ta-content-ctn, .fi-sidebar-nav) { scrollbar-color: var(--gray-700) transparent; }
+                    /* The sidebar: grouped links, with the current page in the main color. */
+                    .fi-body .fi-sidebar.fi-main-sidebar { background: #fff; border-inline-end: 1px solid var(--gray-200); }
+                    .dark .fi-body .fi-sidebar.fi-main-sidebar, .dark.fi-body .fi-sidebar.fi-main-sidebar { background: var(--gray-900); border-color: rgb(255 255 255 / .1); }
+                    .fi-main-sidebar .fi-sidebar-nav { padding: 1rem .75rem; scrollbar-gutter: auto; }
+                    .fi-main-sidebar .fi-sidebar-nav-groups { margin-inline: 0; gap: 1.25rem; }
+                    .fi-main-sidebar .fi-sidebar-group, .fi-main-sidebar .fi-sidebar-group-items { gap: .125rem; }
+                    .fi-main-sidebar .fi-sidebar-group-btn { padding: .25rem .75rem; }
+                    .fi-main-sidebar .fi-sidebar-group-label { font-size: .75rem; line-height: 1.25rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+                    .fi-main-sidebar .fi-sidebar-item-btn { gap: .625rem; padding: .5rem .75rem; }
+                    .fi-main-sidebar .fi-sidebar-item-btn > .fi-icon { width: 1.25rem; height: 1.25rem; }
+                    .fi-main-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn { background: var(--primary-600); box-shadow: 0 1px 3px rgb(0 0 0 / .2); }
+                    .fi-main-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > :is(.fi-icon, .fi-sidebar-item-label) { color: #fff; }
                     /* Meetings: a card each, with a bar on top that says how, with who and when. */
                     .fi-ta-content:has(> .meeting-card) { background: var(--gray-50); }
                     .dark .fi-ta-content:has(> .meeting-card) { background: transparent; }
