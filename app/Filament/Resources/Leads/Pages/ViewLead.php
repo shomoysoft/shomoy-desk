@@ -26,6 +26,7 @@ class ViewLead extends ViewRecord
             LeadActions::status($this->getRecord()),
             LeadActions::call(),
             ScheduleActions::plan(),
+            LeadActions::copy(),
             ActionGroup::make([
                 LeadActions::convert(),
                 EditAction::make()->label('Edit everything')->color('gray'),

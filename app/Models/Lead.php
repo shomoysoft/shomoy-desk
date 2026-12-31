@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /** Someone who may become a client: contact details, the service they want, and what was said and planned. */
@@ -313,6 +314,56 @@ class Lead extends Model
             ->map(fn (string $label, string $field) => "{$label}: {$this->{$field}}")
             ->when($withItems ? $this->requirementTitles() : '', fn ($lines, string $titles) => $lines->push("Requirements:\n{$titles}"))
             ->implode("\n");
+    }
+
+    /**
+     * Everything we learned about them, complete and without markup, to use outside this application.
+     * Phone numbers, email and address are left out: they say nothing about what they need.
+     */
+    public function plainText(): string
+    {
+        $details = collect([
+            'Business type' => $this->business_type,
+            'Service they need' => $this->interest,
+            ...collect(self::REQUIREMENTS)->mapWithKeys(fn (string $label, string $field) => [$label => $this->{$field}]),
+            'Website' => $this->website,
+            'General notes' => $this->notes,
+        ])->filter(filled(...))->map(fn (string $text, string $label) => "{$label}:\n{$text}");
+
+        return collect([
+            'BUSINESS AND REQUIREMENTS' => $details,
+            'QUESTIONS AND ANSWERS' => $this->questionTexts(),
+            'EARLIER REQUIREMENTS' => $this->requirements()->oldest('id')->get()->map(fn (Requirement $requirement) => implode("\n", array_filter([
+                "{$requirement->title} ({$requirement->status->getLabel()})",
+                $requirement->description,
+                $requirement->notes ? "Internal notes: {$requirement->notes}" : null,
+            ]))),
+            'EARLIER TASKS' => $this->earlierTasks()->oldest('id')->get()->map(fn (Task $task) => implode("\n", array_filter([
+                "{$task->title} ({$task->status->getLabel()})",
+                $task->description,
+                $task->completion_notes ? "Result: {$task->completion_notes}" : null,
+            ]))),
+            'MEETINGS AND NOTES, THE OLDEST FIRST' => $this->communications()->oldest('happened_at')->oldest('id')->get()
+                ->filter(fn (Activity $activity) => ! $activity->is_planned || filled($activity->agenda))
+                ->map(fn (Activity $activity) => $activity->plainText()),
+        ])
+            ->filter(fn (Collection $texts) => $texts->isNotEmpty())
+            ->map(fn (Collection $texts, string $heading) => "=== {$heading} ===\n\n".$texts->implode("\n\n"))
+            ->prepend($this->businessName())
+            ->implode("\n\n\n");
+    }
+
+    /** @return Collection<int, string> */
+    private function questionTexts(): Collection
+    {
+        $answer = fn (LeadQuestionAnswer $answer) => ($answer->answer ?? 'Not answered').($answer->notes ? " ({$answer->notes})" : '');
+
+        return $this->questions()->with(['answers', 'followUps'])->get()->toBase()
+            ->map(fn (LeadQuestion $question) => collect([$question->text])
+                ->push($question->answers->isEmpty() ? 'Not answered' : $answer($question->answers->first()))
+                ->concat($question->answers->skip(1)->map(fn (LeadQuestionAnswer $earlier) => 'Earlier answer: '.$answer($earlier)))
+                ->concat($question->followUps->map(fn (LeadQuestionAnswer $followUp) => "{$followUp->clarification} {$answer($followUp)}"))
+                ->implode("\n"));
     }
 
     /** What they asked for, as a starting point for a proposal. */

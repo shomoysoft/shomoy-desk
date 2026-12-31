@@ -54,6 +54,42 @@ class EarlierRecordsTest extends TestCase
             ->assertSee(['From the lead', '<b>Track</b> sheets', LeadResource::getUrl('view', ['record' => $lead])]);
     }
 
+    public function test_everything_about_a_lead_can_be_copied_without_contact_details(): void
+    {
+        $this->travelTo('2027-01-10 10:00:00');
+        $lead = Lead::factory()->create([
+            'business_name' => 'Karim Traders', 'phone' => '01711111111', 'email' => 'karim@example.com', 'address' => 'Mirpur road',
+            'problems' => "Stock is <b>wrong</b>\nNo reports", 'notes' => 'Prefers Bangla',
+        ]);
+        LeadQuestion::factory()->create(['lead_id' => $lead->id, 'text' => 'How many shops?']);
+        LeadQuestion::factory()->create(['lead_id' => $lead->id, 'text' => 'In which unit?'])
+            ->recordAnswer(QuestionStatus::NeedsClarification, 'In KG', followUps: ['Also for sheets?']);
+        $lead->requirements()->create(['title' => 'Track sheets', 'description' => 'After cutting', 'notes' => 'Ask the manager']);
+        Task::factory()->create(['client_id' => null, 'lead_id' => $lead->id, 'title' => 'Ask about stock', 'status' => 'completed', 'completion_notes' => 'They guess']);
+        $lead->recordInteraction(['type' => ActivityType::Call, 'description' => 'Second talk']);
+        $lead->recordInteraction(['type' => ActivityType::Call, 'description' => 'First talk', 'happened_at' => now()->subDay()]);
+        $lead->planSchedule(ActivityType::Call, now()->addDay(), 'Show the demo');
+
+        $text = $lead->fresh()->plainText();
+
+        $position = -1;
+        foreach ([
+            'Karim Traders', "Problems they are facing:\nStock is <b>wrong</b>\nNo reports", "General notes:\nPrefers Bangla",
+            "How many shops?\nNot answered", "In which unit?\nIn KG\nAlso for sheets? Not answered",
+            'Track sheets', "After cutting\nInternal notes: Ask the manager", 'Ask about stock', 'Result: They guess',
+            'First talk', 'Second talk', 'Show the demo',
+        ] as $part) {
+            $this->assertStringContainsString($part, $text);
+            $this->assertGreaterThan($position, $position = strpos($text, $part), "{$part} is not in its place");
+        }
+        foreach (['1711111111', 'karim@example.com', 'Mirpur road', 'Lead added from'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $text);
+        }
+
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])->assertActionVisible('copyEverything');
+        $this->assertSame($lead->fresh()->businessName(), strtok($text, "\n"));
+    }
+
     public function test_notes_of_closed_tasks_can_still_be_read(): void
     {
         $lead = Lead::factory()->create();

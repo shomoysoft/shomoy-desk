@@ -133,6 +133,12 @@ class LeadActions
             ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
     }
 
+    /** For analysing what they need outside this application. */
+    public static function copy(): CopyAction
+    {
+        return CopyAction::make('copyEverything')->label('Copy everything');
+    }
+
     public static function whatsappChat(): Action
     {
         return Action::make('whatsappChat')
