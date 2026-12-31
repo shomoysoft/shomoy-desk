@@ -20,11 +20,12 @@ class InteractionActions
     {
         return Action::make('addInteraction')
             ->authorize('update')
-            ->label('Write meeting notes')
+            ->label('Add past meeting')
             ->icon(Heroicon::OutlinedPencilSquare)
             ->color('success')
             ->modalWidth(Width::TwoExtraLarge)
-            ->modalHeading(fn (Lead|Client $record) => "Notes of a meeting with {$record->businessName()}")
+            ->modalHeading(fn (Lead|Client $record) => "Add a past meeting with {$record->businessName()}")
+            ->modalDescription('For a talk that was not scheduled. If it was, use the green tick next to that meeting.')
             ->modalSubmitActionLabel('Save')
             ->schema([Grid::make(2)->schema(BusinessFields::interaction())])
             ->action(function (Lead|Client $record, array $data): void {
