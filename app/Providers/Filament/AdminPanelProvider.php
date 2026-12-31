@@ -60,12 +60,34 @@ class AdminPanelProvider extends PanelProvider
                         font-weight: 600; white-space: nowrap; color: #fff; background: var(--status-color); }
                     .per-page-menu { width: 7rem !important; }
                     .fi-ta-select .fi-dropdown-panel { min-width: 14rem; max-height: min(28rem, 55vh) !important; }
-                    .planned-row { box-shadow: inset 3px 0 0 var(--info-500); }
-                    .meeting-entry .fi-ta-col:not(:has(.fi-ta-text-item, .fi-ta-placeholder)) { display: none; }
-                    .meeting-head { flex-flow: row wrap !important; align-items: center !important; gap: .25rem 1.25rem; }
-                    .meeting-head > .fi-ta-col { flex: 0 1 auto !important; width: auto !important; }
-                    .planned-row .meeting-head { justify-content: center; }
-                    .planned-row .meeting-entry .fi-ta-text { text-align: center; }
+                    /* Meetings: a card each, with a bar on top that says how, with who and when. */
+                    .fi-ta-content:has(> .meeting-card) { background: var(--gray-50); }
+                    .dark .fi-ta-content:has(> .meeting-card) { background: transparent; }
+                    .meeting-card { --bar: var(--gray-100); --line: var(--gray-200); --mark: #fff; overflow: hidden; }
+                    .dark .meeting-card { --bar: rgb(255 255 255 / .06); --line: rgb(255 255 255 / .1); --mark: rgb(255 255 255 / .1); }
+                    .meeting-planned { --bar: var(--info-100); --line: var(--info-200); --mark: var(--info-600); box-shadow: 0 0 0 1px var(--info-300) !important; }
+                    .dark .meeting-planned { --bar: color-mix(in srgb, var(--info-500) 18%, transparent); --line: color-mix(in srgb, var(--info-500) 35%, transparent);
+                        --mark: var(--info-600); box-shadow: 0 0 0 1px var(--info-700) !important; }
+                    .meeting-card .fi-ta-record-content-ctn { gap: 0 !important; padding: 0 !important; }
+                    .meeting-card .fi-ta-record-content { padding: 0 !important; }
+                    .meeting-card .fi-ta-col:not(:has(.fi-ta-text-item, .fi-ta-placeholder, .fi-icon)) { display: none; }
+                    .meeting-head { flex-direction: row !important; align-items: center !important; gap: .75rem; padding: .75rem 1rem;
+                        background: var(--bar); border-bottom: 1px solid var(--line); }
+                    .meeting-head > .fi-grid-col, .meeting-when > .fi-grid-col { flex: 0 1 auto !important; width: auto !important; min-width: 0; }
+                    .meeting-head > .fi-ta-col { flex-shrink: 0 !important; }
+                    .meeting-head .fi-ta-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border-radius: 50%; background: var(--mark); }
+                    .meeting-planned .meeting-head .fi-icon { color: #fff; }
+                    .meeting-who { gap: .125rem; }
+                    .meeting-when { flex-flow: row wrap !important; align-items: center !important; gap: .125rem .75rem; }
+                    .meeting-body { padding: .75rem 1rem; }
+                    .meeting-planned .meeting-head { justify-content: center; }
+                    .meeting-planned .meeting-body .fi-ta-text { text-align: center; }
+                    .meeting-card .fi-ta-actions { padding: .5rem 1rem !important; border-top: 1px solid var(--line); justify-content: flex-end; }
+                    @media (min-width: 48rem) {
+                        .meeting-card .fi-ta-actions { position: absolute; top: 0; inset-inline-end: 0; height: 4.75rem; border: 0; }
+                        .meeting-head { min-height: 4.75rem; padding-inline-end: 13rem; }
+                        .meeting-planned .meeting-head { padding-inline-start: 13rem; }
+                    }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }
                 </style>
                 <script>

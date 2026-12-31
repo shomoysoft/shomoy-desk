@@ -18,7 +18,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
-use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -60,35 +60,45 @@ class InteractionsRelationManager extends RelationManager
                 ->with(['user', 'lead', 'client', 'project.client', 'contacts', 'staff'])
                 ->withCount('attachments'))
             ->defaultSort(fn (Builder $query) => $query->pendingFirst()->latest('happened_at')->latest('id'))
-            ->recordClasses(fn (Activity $record) => $record->isPending() ? 'planned-row' : null)
+            // Every meeting is a card of its own.
+            ->contentGrid(['default' => 1])
+            ->recordClasses(fn (Activity $record) => ['meeting-card', 'meeting-planned' => $record->isPending()])
             ->emptyStateHeading('Nothing here yet')
             ->emptyStateDescription('The notes of every phone call, chat and meeting are kept here, together with the meetings that are scheduled.')
             ->columns([
                 Stack::make([
-                    // One line with who, when and how. For a meeting that is still to come it is in the middle, in another color.
+                    // The colored bar on top of the card: how, with who and when. For a meeting that is still to come it is in the middle.
                     Stack::make([
-                        TextColumn::make('contacts.name')->icon(Heroicon::OutlinedUser)->weight('bold')->color($color)->searchable()
-                            ->state(fn (Activity $record) => $this->people($record)),
-                        TextColumn::make('happened_at')->icon(Heroicon::OutlinedClock)->weight('bold')->color($color)->dateTime('d M Y, h:i A'),
-                        TextColumn::make('type')->badge()
-                            ->state(fn (Activity $record) => $record->is_planned ? ($record->type->methodLabel() ?? 'Meeting') : $record->type->getLabel())
+                        IconColumn::make('method_icon')
+                            ->state(fn (Activity $record) => $record->type->value)
                             ->icon(fn (Activity $record) => $record->type->getIcon())
                             ->color(fn (Activity $record) => $color($record) ?? 'gray'),
-                        TextColumn::make('schedule_status')->badge(),
+                        Stack::make([
+                            TextColumn::make('contacts.name')->size('base')->weight('bold')->color($color)->wrap()->searchable()
+                                ->state(fn (Activity $record) => $this->people($record)),
+                            Stack::make([
+                                TextColumn::make('happened_at')->weight('medium')->color($color)->dateTime('d M Y, h:i A'),
+                                TextColumn::make('type')->color(fn (Activity $record) => $color($record) ?? 'gray')
+                                    ->state(fn (Activity $record) => $record->is_planned ? ($record->type->methodLabel() ?? 'Meeting') : $record->type->getLabel()),
+                                TextColumn::make('schedule_status')->badge(),
+                            ])->extraAttributes(['class' => 'meeting-when']),
+                        ])->extraAttributes(['class' => 'meeting-who']),
                     ])->extraAttributes(['class' => 'meeting-head']),
-                    TextColumn::make('subject')->weight('bold')->color($color)->wrap()->searchable(),
-                    static::text('agenda', 'For: ')->color($color),
-                    static::text('description')->searchable(),
-                    // Only older entries have these.
-                    TextColumn::make('team')->icon('heroicon-o-identification')->color('gray')->wrap()
-                        ->state(fn (Activity $record) => $record->staff->isNotEmpty() ? 'Our team: '.$record->staff->pluck('name')->implode(', ') : null),
-                    static::text('client_notes', 'Client: '),
-                    static::text('decisions', 'Agreed: '),
-                    static::text('next_action', 'Next: '),
-                    TextColumn::make('attachments_count')->icon('heroicon-o-paper-clip')->color('gray')
-                        ->state(fn (Activity $record) => $record->attachments_count ? "{$record->attachments_count} attachment(s)" : null),
-                    TextColumn::make('user.name')->size('xs')->color('gray')->prefix('By ')->placeholder('System'),
-                ])->space(1)->extraAttributes(['class' => 'meeting-entry']),
+                    Stack::make([
+                        TextColumn::make('subject')->weight('bold')->color($color)->wrap()->searchable(),
+                        static::text('agenda', 'For: ')->color($color),
+                        static::text('description')->searchable(),
+                        // Only older entries have these.
+                        TextColumn::make('team')->icon('heroicon-o-identification')->color('gray')->wrap()
+                            ->state(fn (Activity $record) => $record->staff->isNotEmpty() ? 'Our team: '.$record->staff->pluck('name')->implode(', ') : null),
+                        static::text('client_notes', 'Client: '),
+                        static::text('decisions', 'Agreed: '),
+                        static::text('next_action', 'Next: '),
+                        TextColumn::make('attachments_count')->icon('heroicon-o-paper-clip')->color('gray')
+                            ->state(fn (Activity $record) => $record->attachments_count ? "{$record->attachments_count} attachment(s)" : null),
+                        TextColumn::make('user.name')->size('xs')->color('gray')->prefix('By ')->placeholder('System'),
+                    ])->space(1)->extraAttributes(['class' => 'meeting-body']),
+                ]),
             ])
             ->filters([
                 SelectFilter::make('show')

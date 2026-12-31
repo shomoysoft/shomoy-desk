@@ -185,7 +185,7 @@ class ScheduleTest extends TestCase
         $this->history($lead)
             ->assertCanSeeTableRecords([$meeting, $lead->communications()->held()->sole()], inOrder: true)
             ->assertSeeInOrder(['12 Jan 2027, 10:00 AM', 'Google Meet', 'Planned', 'Show stock', 'Phone Call', 'First call', 'Talked'])
-            ->assertSee('planned-row')
+            ->assertSee('meeting-planned')
             ->assertActionHidden(TestAction::make('edit')->table($meeting));
     }
 
