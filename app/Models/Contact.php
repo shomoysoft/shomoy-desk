@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** A person we talk to at a lead or client. Someone who left is made inactive, which keeps their conversations. */
 #[Fillable([
-    'client_id', 'lead_id', 'name', 'designation', 'phone', 'whatsapp', 'email', 'role', 'preferred_channel', 'is_active', 'notes',
+    'client_id', 'lead_id', 'name', 'designation', 'phone', 'whatsapp', 'email', 'country', 'role', 'preferred_channel', 'is_active', 'notes',
 ])]
 class Contact extends Model
 {
@@ -68,7 +68,7 @@ class Contact extends Model
 
     protected function numberCountry(): ?string
     {
-        return ($this->lead ?? $this->client)?->country;
+        return $this->country ?? ($this->lead ?? $this->client)?->country;
     }
 
     public function isPrimary(): bool
@@ -100,6 +100,10 @@ class Contact extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (Contact $contact) {
+            $contact->country ??= PhoneNumber::country($contact->phone) ?? PhoneNumber::country($contact->whatsapp) ?? $contact->numberCountry();
+        });
+
         // The first contact of a business is its primary contact.
         static::created(fn (Contact $contact) => collect([$contact->client, $contact->lead])->filter()
             ->reject(fn (Client|Lead $business) => $business->primary_contact_id)

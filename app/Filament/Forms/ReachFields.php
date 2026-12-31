@@ -21,41 +21,37 @@ use Illuminate\Support\Collection;
 
 /**
  * How to reach someone: country, phone numbers and email, with a warning when we already know them.
- *
- * The business is only passed for one of its contacts. They have no country field, so their numbers follow the business.
  */
 class ReachFields
 {
-    public static function country(): Select
+    public static function country(?string $default = null): Select
     {
-        return Select::make('country')->options(fn () => Country::options())->default(Country::DEFAULT)
+        return Select::make('country')->options(fn () => Country::options())->default($default ?? Country::DEFAULT)
             ->required()->searchable()->native(false)->live()
             ->helperText('Changes by itself when a number starts with + and a country code.');
     }
 
     /** Any style is accepted. It is looked up as soon as it is typed, and saved with + and the country code. */
-    public static function number(string $name, Lead|Client|null $business = null): TextInput
+    public static function number(string $name): TextInput
     {
-        $country = fn (Get $get): ?string => $business ? $business->country : $get('country');
-
         return TextInput::make($name)->tel()->telRegex('/^.*$/su')->maxLength(30)
             ->live(onBlur: true)
-            ->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($name, $business): void {
+            ->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($name): void {
                 $set('number_checked', false);
 
                 // The phone number decides; the WhatsApp number only when there is no phone number.
-                if (! $business && ($name === 'phone' || blank($get('phone'))) && $detected = PhoneNumber::country($state, $get('country'))) {
+                if (($name === 'phone' || blank($get('phone'))) && $detected = PhoneNumber::country($state, $get('country'))) {
                     $set('country', $detected);
                 }
             })
-            ->helperText(function (Get $get, ?string $state) use ($country): ?string {
-                $number = PhoneNumber::international($state, $country($get));
+            ->helperText(function (Get $get, ?string $state): ?string {
+                $number = PhoneNumber::international($state, $get('country'));
 
-                return $number && $number !== $state ? "Saved as {$number} (".Country::name(PhoneNumber::country($number, $country($get))).')' : null;
+                return $number && $number !== $state ? "Saved as {$number} (".Country::name(PhoneNumber::country($number, $get('country'))).')' : null;
             })
-            ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $country): void {
-                if (filled($value) && ! PhoneNumber::international($value, $country($get))) {
-                    $fail('This is not a complete phone number for '.Country::name($country($get) ?: Country::DEFAULT).'. Enter one number, and start with + and the country code if it is from another country.');
+            ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                if (filled($value) && ! PhoneNumber::international($value, $get('country'))) {
+                    $fail('This is not a complete phone number for '.Country::name($get('country') ?: Country::DEFAULT).'. Enter one number, and start with + and the country code if it is from another country.');
                 }
             }]);
     }
@@ -67,7 +63,11 @@ class ReachFields
             ->afterStateUpdated(fn (Set $set) => $set('number_checked', false));
     }
 
-    /** Warns before the same business is added again. Saving needs a tick, because one person can own two businesses. */
+    /**
+     * Warns before the same business is added again. Saving needs a tick, because one person can own two businesses.
+     *
+     * @param  Lead|Client|null  $business  The business of a contact person
+     */
     public static function known(Lead|Client|null $business = null): Group
     {
         $owners = function (Get $get, ?Model $record) use ($business): Collection {
@@ -77,7 +77,7 @@ class ReachFields
 
             return KnownContacts::owners(
                 ['phone' => $get('phone'), 'whatsapp' => $get('whatsapp'), 'email' => $get('email')],
-                $get('country') ?? $business?->country,
+                $get('country'),
                 $business,
                 $record,
             );

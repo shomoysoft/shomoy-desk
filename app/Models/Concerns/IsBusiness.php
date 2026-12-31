@@ -10,6 +10,7 @@ use App\Models\Contact;
 use App\Models\Lead;
 use App\Models\Requirement;
 use App\Models\Task;
+use App\Support\PhoneNumber;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -36,7 +37,7 @@ trait IsBusiness
         static::created(fn (self $business) => $business->updatePrimaryContact());
 
         static::updated(function (self $business) {
-            if ($business->wasChanged(array_keys(static::contactColumns()))) {
+            if ($business->wasChanged([...array_keys(static::contactColumns()), 'country'])) {
                 $business->updatePrimaryContact();
             }
         });
@@ -175,6 +176,11 @@ trait IsBusiness
         if (blank($details['name'])) {
             $isCleared = $this->wasChanged(array_search('name', static::contactColumns(), true));
             $details['name'] = ($isCleared ? $this->businessName() : null) ?: $primary?->name ?? $this->businessName();
+        }
+
+        // Someone can have a number from another country than the business, so this is not copied back.
+        if (! $primary || $this->wasChanged(['phone', 'country'])) {
+            $details['country'] = PhoneNumber::country($this->phone, $this->country) ?? $this->country;
         }
 
         if ($primary) {

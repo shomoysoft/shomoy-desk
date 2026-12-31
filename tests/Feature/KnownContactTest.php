@@ -200,4 +200,41 @@ class KnownContactTest extends TestCase
         $this->assertSame('+8801615111111', $lead->primaryContact->phone);
         $this->assertSame(['ask Karim', null], [$odd->refresh()->phone, $odd->country]);
     }
+
+    public function test_a_contact_person_can_be_from_another_country_than_the_business(): void
+    {
+        $lead = Lead::factory()->create(['phone' => '+447911123456', 'assigned_to' => auth()->id()]);
+        $contacts = fn () => Livewire::test(ContactsRelationManager::class, ['ownerRecord' => $lead->fresh(), 'pageClass' => ViewLead::class]);
+        $add = TestAction::make('create')->table();
+        $this->assertSame('GB', $lead->primaryContact->country);
+
+        // The box starts with the country of the business.
+        $contacts()->callAction($add, data: ['name' => 'John', 'phone' => '07911 222333'])->assertHasNoFormErrors();
+        $contacts()->callAction($add, data: ['name' => 'Karim', 'country' => 'BD', 'phone' => '01711-111111'])->assertHasNoFormErrors();
+        $contacts()->mountAction($add)->fillForm(['name' => 'Ali', 'phone' => '+971 50 123 4567'])->assertSchemaStateSet(['country' => 'AE'])
+            ->callMountedAction()->assertHasNoFormErrors();
+
+        $this->assertSame([['+447911222333', 'GB'], ['+8801711111111', 'BD'], ['+971501234567', 'AE']], $lead->contacts()->oldest('id')->skip(1)->take(3)->get()->map(fn (Contact $contact) => [$contact->phone, $contact->country])->all());
+
+        // Making Karim the primary contact does not move the business to Bangladesh.
+        $lead->refresh()->setPrimaryContact(Contact::firstWhere('name', 'Karim'));
+        $this->assertSame(['+8801711111111', 'GB'], [$lead->refresh()->phone, $lead->country]);
+
+        // A number changed on the lead changes the country of its primary contact.
+        $lead->update(['phone' => '+14155552671', 'country' => 'US']);
+        $this->assertSame('US', $lead->primaryContact()->value('country'));
+    }
+
+    public function test_the_migration_gives_contacts_a_country(): void
+    {
+        $lead = Lead::factory()->create(['phone' => '+447911123456', 'email' => 'a@example.com']);
+        $noNumber = Contact::factory()->create(['client_id' => null, 'lead_id' => $lead->id, 'phone' => null]);
+        $foreign = Contact::factory()->create(['client_id' => null, 'lead_id' => $lead->id, 'phone' => '+971501234567']);
+        $migration = require database_path('migrations/2026_12_31_210000_add_country_to_contacts.php');
+
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame(['GB', 'GB', 'AE'], [$lead->primaryContact()->value('country'), $noNumber->refresh()->country, $foreign->refresh()->country]);
+    }
 }

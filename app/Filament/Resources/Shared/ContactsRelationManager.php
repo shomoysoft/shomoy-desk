@@ -6,6 +6,7 @@ use App\Filament\Forms\BusinessFields;
 use App\Models\Client;
 use App\Models\Contact;
 use App\Models\Lead;
+use App\Support\Country;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
@@ -66,6 +67,7 @@ class ContactsRelationManager extends RelationManager
                 TextColumn::make('phone')->searchable()->placeholder('—')->url(fn (?string $state) => $state ? "tel:{$state}" : null)
                     ->description(fn (Contact $record) => $record->whatsapp ? "WhatsApp: {$record->whatsapp}" : null),
                 TextColumn::make('email')->searchable()->placeholder('—')->url(fn (?string $state) => $state ? "mailto:{$state}" : null),
+                TextColumn::make('country')->formatStateUsing(fn (string $state) => Country::name($state))->placeholder('—')->toggleable(),
                 TextColumn::make('preferred_channel')->label('Prefers')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('notes')->wrap()->placeholder('—')->toggleable(),
             ])
