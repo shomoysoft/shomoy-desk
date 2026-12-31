@@ -3,6 +3,7 @@
 namespace App\Filament\Actions;
 
 use App\Filament\Forms\BusinessFields;
+use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use Filament\Actions\Action;
@@ -11,6 +12,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Js;
 use Livewire\Component;
 
 /** Writing down a meeting that was not scheduled. During a meeting with a lead, the page with the questions is used. */
@@ -34,5 +36,16 @@ class InteractionActions
                 Notification::make()->title('Meeting notes saved')->success()->send();
             })
             ->after(fn (Component $livewire) => $livewire->dispatch('profile-updated'));
+    }
+
+    /** Copies the complete text in the browser, also when the page shows only the start of it. */
+    public static function copy(): Action
+    {
+        return Action::make('copyText')
+            ->label('Copy text')
+            ->icon(Heroicon::OutlinedClipboardDocument)
+            ->color('gray')
+            ->alpineClickHandler(fn (Activity $record) => 'window.navigator.clipboard.writeText('.Js::from($record->plainText()).')'
+                .".then(() => \$tooltip('Copied', { theme: \$store.theme, timeout: 2000 }))");
     }
 }

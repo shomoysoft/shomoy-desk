@@ -241,6 +241,24 @@ class Activity extends Model
         };
     }
 
+    /** Everything that was written down, complete and without markup, to use outside this application. */
+    public function plainText(): string
+    {
+        $kind = $this->is_planned ? "Meeting ({$this->schedule_status?->getLabel()})" : $this->type->getLabel();
+
+        return collect([
+            implode("\n", array_filter([$this->subject, "{$kind}, {$this->happened_at->format('d M Y, h:i A')}"])),
+            $this->description,
+            ...collect([
+                'Agenda' => $this->agenda,
+                'Questions and concerns of the client' => $this->client_notes,
+                'Questions we asked' => $this->our_questions,
+                'Decisions and agreements' => $this->decisions,
+                'Next action' => $this->next_action,
+            ])->filter()->map(fn (string $text, string $label) => "{$label}:\n{$text}")->values(),
+        ])->filter()->implode("\n\n");
+    }
+
     /**
      * Leaves out entries about sections and amounts the user has no access to.
      *

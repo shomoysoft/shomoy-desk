@@ -189,6 +189,26 @@ class ScheduleTest extends TestCase
             ->assertActionHidden(TestAction::make('edit')->table($meeting));
     }
 
+    public function test_the_complete_text_of_a_meeting_can_be_copied(): void
+    {
+        $lead = Lead::factory()->create();
+        $notes = "Needs stock & billing\n".str_repeat('Long notes. ', 200).'The end';
+        $held = $lead->recordInteraction(['type' => ActivityType::Call, 'subject' => 'First talk', 'description' => $notes]);
+        $held->update(['decisions' => 'Send a demo']);
+        $planned = $this->meeting($lead);
+        $withoutText = $lead->planSchedule(ActivityType::Call, now()->addDay());
+
+        $this->assertSame("First talk\n{$held->type->getLabel()}, 10 Jan 2027, 10:00 AM\n\n{$notes}\n\nDecisions and agreements:\nSend a demo", $held->plainText());
+        $this->assertSame("Meeting (Planned), 12 Jan 2027, 10:00 AM\n\nAgenda:\nShow stock", $planned->plainText());
+
+        $this->history($lead)
+            ->assertSeeHtml('The end')
+            ->assertActionVisible(TestAction::make('copyText')->table($held))
+            ->assertActionVisible(TestAction::make('copyText')->table($planned))
+            ->assertActionHidden(TestAction::make('copyText')->table($withoutText));
+        Livewire::test(ViewLead::class, ['record' => $lead->getRouteKey()])->assertSeeHtml('The end');
+    }
+
     public function test_people_can_delete_the_meetings_they_created(): void
     {
         $lead = Lead::factory()->create();

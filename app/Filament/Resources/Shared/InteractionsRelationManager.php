@@ -106,7 +106,10 @@ class InteractionsRelationManager extends RelationManager
                 ScheduleActions::complete()->iconButton()->tooltip('Write notes'),
                 ScheduleActions::reschedule()->iconButton()->tooltip('Reschedule'),
                 ScheduleActions::cancel()->iconButton()->tooltip('Cancel'),
-                ViewAction::make()->iconButton()->visible($isInteraction)->slideOver()->schema(fn () => static::details()),
+                InteractionActions::copy()->iconButton()->tooltip('Copy text')
+                    ->visible(fn (Activity $record) => $isInteraction($record) || ($record->is_planned && filled($record->agenda))),
+                ViewAction::make()->iconButton()->visible($isInteraction)->slideOver()->schema(fn () => static::details())
+                    ->extraModalFooterActions([InteractionActions::copy()]),
                 EditAction::make()->iconButton()->visible($isInteraction)
                     ->schema(fn (Activity $record) => [Grid::make(2)->schema(BusinessFields::interaction($record))])
                     ->after(fn () => $this->dispatch('profile-updated')),

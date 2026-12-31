@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Shared;
 
+use App\Filament\Actions\InteractionActions;
 use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
@@ -93,6 +94,7 @@ class BusinessProfile
                         TextEntry::make('user.name')->hiddenLabel()->prefix('By ')->placeholder('System')->color('gray'),
                         TextEntry::make('summary')->hiddenLabel()->columnSpanFull()
                             ->state(fn (Activity $record) => $record->title())->weight('bold')
+                            ->suffixAction(InteractionActions::copy()->iconButton()->tooltip('Copy text'))
                             ->helperText(fn (Activity $record) => $record->subject ? Str::limit(Str::squish($record->description), 300) : null),
                         TextEntry::make('contacts.name')->hiddenLabel()->icon('heroicon-o-users')->color('primary')->columnSpanFull()
                             ->visible(fn (Activity $record) => $record->contacts->isNotEmpty()),
