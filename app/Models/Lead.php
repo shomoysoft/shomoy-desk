@@ -8,6 +8,7 @@ use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Enums\ProjectStatus;
 use App\Enums\RequirementStatus;
+use App\Models\Concerns\CleansPhoneNumbers;
 use App\Models\Concerns\IsBusiness;
 use App\Support\PhoneNumber;
 use Database\Factories\LeadFactory;
@@ -23,13 +24,15 @@ use Illuminate\Support\Facades\DB;
 
 /** Someone who may become a client: contact details, the service they want, and what was said and planned. */
 #[Fillable([
-    'name', 'phone', 'whatsapp', 'messenger_url', 'email', 'address', 'source', 'interest', 'stage', 'assigned_to',
+    'name', 'phone', 'whatsapp', 'messenger_url', 'email', 'country', 'address', 'source', 'interest', 'stage', 'assigned_to',
     'business_name', 'business_type', 'website', 'business_overview', 'current_process', 'problems', 'solution_needed',
     'required_features', 'budget', 'deadline', 'observations', 'notes', 'lost_reason',
     'products_services', 'current_tools', 'business_rules', 'technical_notes',
 ])]
 class Lead extends Model
 {
+    use CleansPhoneNumbers;
+
     /** @use HasFactory<LeadFactory> */
     use HasFactory;
 
@@ -196,6 +199,11 @@ class Lead extends Model
         return $this->business_name ?: $this->name;
     }
 
+    protected function numberCountry(): ?string
+    {
+        return $this->country;
+    }
+
     public function storageFolder(): string
     {
         return 'leads/'.$this->getKey();
@@ -334,6 +342,7 @@ class Lead extends Model
             // These columns cannot be null. A lead may have only a business name, or only a Messenger link.
             $lead->name ??= '';
             $lead->phone ??= '';
+            $lead->country ??= PhoneNumber::country($lead->phone) ?? PhoneNumber::country($lead->whatsapp);
 
             if ($lead->stage !== LeadStage::Lost) {
                 $lead->lost_reason = null;

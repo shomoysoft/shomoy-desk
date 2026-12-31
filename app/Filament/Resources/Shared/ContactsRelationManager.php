@@ -28,6 +28,8 @@ use Livewire\Attributes\On;
 #[On('profile-updated')]
 class ContactsRelationManager extends RelationManager
 {
+    use SearchesPhoneNumbers;
+
     protected static string $relationship = 'contacts';
 
     public function isReadOnly(): bool

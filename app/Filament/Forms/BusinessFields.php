@@ -32,17 +32,18 @@ class BusinessFields
         return [
             TextInput::make('name')->label('Full name')->required()->maxLength(255),
             TextInput::make('designation')->placeholder('e.g. Operations Manager')->maxLength(255),
-            TextInput::make('phone')->label('Phone number')->tel()->maxLength(30)
+            ReachFields::number('phone', $business)->label('Phone number')
                 // There must be one way to reach the business. A lead may have only WhatsApp, email or Messenger.
                 ->required(fn (Get $get) => $get('is_primary')
                     && ! ($isLead && ($business->messenger_url || filled($get('whatsapp')) || filled($get('email')))))
                 ->validationMessages(['required' => $isLead
                     ? 'The primary contact needs a phone number, WhatsApp number or email.'
                     : 'The primary contact needs a phone number.']),
-            TextInput::make('whatsapp')->label('WhatsApp number')->tel()->maxLength(30)->placeholder('Same as phone'),
-            TextInput::make('email')->email()->maxLength(255),
+            ReachFields::number('whatsapp', $business)->label('WhatsApp number')->placeholder('Same as phone'),
+            ReachFields::email(),
             Select::make('role')->label('Contact role')->options(ContactRole::class)->native(false),
             Select::make('preferred_channel')->label('Prefers')->options(ActivityType::channels())->placeholder('No preference')->native(false),
+            ReachFields::known($business),
             Textarea::make('notes')->rows(2)->maxLength(10000)->columnSpanFull(),
             Toggle::make('is_primary')->label('Primary contact')->live()
                 ->default(! $business->primary_contact_id)

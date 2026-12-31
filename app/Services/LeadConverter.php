@@ -58,6 +58,7 @@ class LeadConverter
                     'designation' => $current->primaryContact?->designation,
                     'phone' => $current->phone ?: null,
                     'email' => $current->email,
+                    'country' => $current->country,
                     'address' => $current->address,
                     'notes' => implode("\n", array_filter([
                         $current->whatsapp ? "WhatsApp: {$current->whatsapp}" : null,

@@ -20,6 +20,8 @@ use App\Models\LeadQuestion;
 use App\Models\LeadQuestionAnswer;
 use App\Models\Proposal;
 use App\Models\Task;
+use App\Support\Country;
+use App\Support\PhoneNumber;
 use BackedEnum;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -38,6 +40,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use UnitEnum;
 
@@ -69,6 +72,11 @@ class LeadResource extends Resource
     public static function getGlobalSearchResultDetails(Model $record): array
     {
         return array_filter(['Phone' => $record->phone, 'Status' => $record->stage->getLabel()]);
+    }
+
+    public static function getGlobalSearchResults(string $search): Collection
+    {
+        return parent::getGlobalSearchResults(PhoneNumber::searchTerm($search));
     }
 
     public static function getEloquentQuery(): Builder
@@ -179,6 +187,7 @@ class LeadResource extends Resource
                 TextEntry::make('messenger_url')->label('Messenger')->color('primary')->limit(40)
                     ->visible(fn (?string $state) => filled($state))
                     ->url(fn (?string $state) => $state, shouldOpenInNewTab: true),
+                TextEntry::make('country')->placeholder('—')->formatStateUsing(fn (string $state) => Country::name($state)),
                 TextEntry::make('address')->placeholder('—'),
             ]);
     }
@@ -281,6 +290,7 @@ class LeadResource extends Resource
                     ->state(fn (Lead $record) => Str::limit(static::noteLines($record)[0] ?? '', self::LIST_LENGTH) ?: null)
                     ->description(fn (Lead $record) => Str::limit(static::noteLines($record)[1] ?? '', self::LIST_LENGTH) ?: null)
                     ->tooltip(fn (Lead $record) => Str::limit(implode(' | ', static::noteLines($record)), 600) ?: null),
+                TextColumn::make('country')->formatStateUsing(fn (string $state) => Country::name($state))->placeholder('—')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('source')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody')->wrap()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('created_at')->label('Added')->date('d M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
@@ -292,6 +302,7 @@ class LeadResource extends Resource
                     ->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('updated_at', '>=', now()->subWeek())
                         ->orWhereHas('activities', fn (Builder $activity) => $activity->where('created_at', '>=', now()->subWeek())))),
                 SelectFilter::make('stage')->label('Status')->options(LeadStage::class)->multiple(),
+                BusinessProfile::countryFilter(fn () => static::getEloquentQuery()),
                 SelectFilter::make('source')->options(LeadSource::class),
                 SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
                     ->visible(fn () => auth()->user()->isAdmin()),

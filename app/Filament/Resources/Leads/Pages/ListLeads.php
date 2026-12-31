@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Leads\Pages;
 use App\Enums\LeadStage;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Filament\Resources\Shared\SearchesPhoneNumbers;
 use App\Models\Lead;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -14,6 +15,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ListLeads extends ListRecords
 {
+    use SearchesPhoneNumbers;
+
     protected static string $resource = LeadResource::class;
 
     protected function getHeaderActions(): array

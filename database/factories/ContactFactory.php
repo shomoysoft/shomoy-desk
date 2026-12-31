@@ -15,7 +15,7 @@ class ContactFactory extends Factory
             'client_id' => Client::factory(),
             'name' => fake()->name(),
             'designation' => 'Operations Manager',
-            'phone' => '01'.fake()->numerify('#########'),
+            'phone' => '017'.fake()->numerify('########'),
         ];
     }
 }

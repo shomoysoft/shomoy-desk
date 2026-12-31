@@ -100,12 +100,12 @@ class LeadTest extends TestCase
             ->callAction(TestAction::make('editContact')->schemaComponent('contact', 'infolist'), data: ['name' => null])
             ->assertHasNoFormErrors();
 
-        $this->assertSame(['', 'Karim Traders', '01711111111'], [$lead->refresh()->name, $lead->primaryContact->name, $lead->primaryContact->phone]);
+        $this->assertSame(['', 'Karim Traders', '+8801711111111'], [$lead->refresh()->name, $lead->primaryContact->name, $lead->primaryContact->phone]);
         $this->assertSame(1, $lead->contacts()->count());
 
         // Changing something else later does not bring it back either.
         $lead->update(['phone' => '01722222222']);
-        $this->assertSame(['', '01722222222'], [$lead->refresh()->name, $lead->primaryContact->phone]);
+        $this->assertSame(['', '+8801722222222'], [$lead->refresh()->name, $lead->primaryContact->phone]);
     }
 
     public function test_the_lead_information_is_saved_and_older_answers_are_kept(): void
@@ -113,7 +113,7 @@ class LeadTest extends TestCase
         $lead = Lead::factory()->create(['interest' => 'Website, Mobile App', 'problems' => 'Dues are forgotten', 'required_features' => 'Print invoices']);
         $data = [
             'business_name' => 'Karim Traders', 'business_type' => 'Wholesale shop', 'business_overview' => 'Two shops', 'solution_needed' => 'Stock software',
-            'budget' => '50,000', 'deadline' => 'Before Eid', 'email' => 'karim@example.com', 'address' => 'Mirpur, Dhaka', 'whatsapp' => '01822222222',
+            'budget' => '50,000', 'deadline' => 'Before Eid', 'email' => 'karim@example.com', 'address' => 'Mirpur, Dhaka', 'whatsapp' => '+8801822222222',
         ];
         $edit = fn (array $data) => Livewire::test(EditLead::class, ['record' => $lead->getRouteKey()])->fillForm($data)->call('save');
 
@@ -222,13 +222,13 @@ class LeadTest extends TestCase
             ->callAction(TestAction::make('edit'.ucfirst($section))->schemaComponent($section, schema: 'infolist'), data: $data);
 
         $edit('business', ['business_type' => 'Shop', 'interest' => ['Website', 'Mobile App'], 'notes' => 'New note'])->assertHasNoFormErrors()->assertDispatched('profile-updated');
-        $this->assertSame(['Karim', '01711111111', 'Karim Traders', 'Shop', 'Website, Mobile App', 'New note', '50,000'],
+        $this->assertSame(['Karim', '+8801711111111', 'Karim Traders', 'Shop', 'Website, Mobile App', 'New note', '50,000'],
             array_values($lead->refresh()->only(['name', 'phone', 'business_name', 'business_type', 'interest', 'notes', 'budget'])));
 
         $edit('contact', ['phone' => null])->assertHasFormErrors(['phone' => 'required_without_all']);
         $edit('contact', ['name' => 'Rahim', 'phone' => '01722222222', 'address' => 'Mirpur'])->assertHasNoFormErrors();
-        $this->assertSame(['Rahim', '01722222222', 'Mirpur', 'Shop'], array_values($lead->refresh()->only(['name', 'phone', 'address', 'business_type'])));
-        $this->assertSame('01722222222', $lead->primaryContact->phone);
+        $this->assertSame(['Rahim', '+8801722222222', 'Mirpur', 'Shop'], array_values($lead->refresh()->only(['name', 'phone', 'address', 'business_type'])));
+        $this->assertSame('+8801722222222', $lead->primaryContact->phone);
 
         $edit('business', ['business_name' => null])->assertHasNoFormErrors();
         // The person is the only name left now.
@@ -296,7 +296,7 @@ class LeadTest extends TestCase
         Livewire::test(ListLeads::class)
             ->assertTableColumnStateSet('business_name', 'Karim Traders', $lead)
             ->assertTableColumnStateSet('name', 'Karim', $lead)
-            ->assertTableColumnHasDescription('name', '01711111111', $lead)
+            ->assertTableColumnHasDescription('name', '+8801711111111', $lead)
             ->assertTableColumnStateSet('interest', ['Mobile App', 'Website'], $lead)
             ->assertSee('Service they need')
             ->assertTableColumnStateSet('stage', LeadStage::New, $lead)

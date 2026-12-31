@@ -16,7 +16,7 @@ class LeadFactory extends Factory
     {
         return [
             'name' => fake()->name(),
-            'phone' => '01'.fake()->numerify('#########'),
+            'phone' => '017'.fake()->numerify('########'),
             'source' => LeadSource::Facebook,
             'interest' => 'Management System',
             'stage' => LeadStage::New,

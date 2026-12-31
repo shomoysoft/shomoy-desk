@@ -93,22 +93,22 @@ class BusinessProfileTest extends TestCase
     {
         $lead = Lead::factory()->create(['name' => 'Karim', 'phone' => '01711111111']);
         $first = $lead->primaryContact;
-        $this->assertSame(['Karim', '01711111111'], [$first->name, $first->phone]);
+        $this->assertSame(['Karim', '+8801711111111'], [$first->name, $first->phone]);
 
         $lead->update(['whatsapp' => '01822222222']);
-        $this->assertSame('01822222222', $first->refresh()->whatsapp);
+        $this->assertSame('+8801822222222', $first->refresh()->whatsapp);
 
         $this->tab(ContactsRelationManager::class, $lead)
             ->callAction(TestAction::make('edit')->table($first), data: ['phone' => '01733333333'])
             ->assertHasNoFormErrors();
-        $this->assertSame('01733333333', $lead->refresh()->phone);
+        $this->assertSame('+8801733333333', $lead->refresh()->phone);
 
         // Making someone else primary changes the business but not the first contact.
         $second = Contact::factory()->create(['client_id' => null, 'lead_id' => $lead->id, 'name' => 'Rahim', 'phone' => '01744444444']);
         $this->assertTrue($lead->refresh()->primaryContact->is($first));
         $this->tab(ContactsRelationManager::class, $lead)->callAction(TestAction::make('makePrimary')->table($second));
 
-        $this->assertSame(['Rahim', '01744444444', null], [$lead->refresh()->name, $lead->phone, $lead->whatsapp]);
+        $this->assertSame(['Rahim', '+8801744444444', null], [$lead->refresh()->name, $lead->phone, $lead->whatsapp]);
         $this->assertSame('Karim', $first->refresh()->name);
         $this->assertSame(2, $lead->contacts()->count());
     }
@@ -127,7 +127,7 @@ class BusinessProfileTest extends TestCase
 
         $this->assertSame('Karim', $lead->refresh()->name);
         $this->get(LeadResource::getUrl('call', ['record' => $lead]))->assertOk()
-            ->assertSeeInOrder(['Karim – 01711111111', 'Rahim (Accounts Manager) – 01722222222', 'Selim (Store Keeper) – 01733333333']);
+            ->assertSeeInOrder(['Karim – +8801711111111', 'Rahim (Accounts Manager) – +8801722222222', 'Selim (Store Keeper) – +8801733333333']);
     }
 
     public function test_a_primary_contact_needs_a_phone_number(): void
@@ -269,7 +269,7 @@ class BusinessProfileTest extends TestCase
         $this->assertSame('Metal cutting', $client->business_type);
         $this->assertEqualsCanonicalizing([$lead->primary_contact_id, $manager->id], $client->contacts()->pluck('id')->all());
         $this->assertSame($lead->primary_contact_id, $client->primary_contact_id);
-        $this->assertSame('01822222222', $client->primaryContact->whatsapp);
+        $this->assertSame('+8801822222222', $client->primaryContact->whatsapp);
         $this->assertSame([$client->id, $client->id], [$task->refresh()->client_id, $requirement->refresh()->client_id]);
         $this->assertSame($client->id, Contact::factory()->create(['client_id' => null, 'lead_id' => $lead->id])->client_id);
     }

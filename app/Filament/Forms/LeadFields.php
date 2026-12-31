@@ -5,20 +5,14 @@ namespace App\Filament\Forms;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Models\Lead;
-use App\Services\KnownNumbers;
 use Closure;
-use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
-use Illuminate\Support\Collection;
 
 /** The lead form as a whole, and the part of it that belongs to each section of the lead page. */
 class LeadFields
@@ -136,44 +130,22 @@ class LeadFields
     private static function contact(): array
     {
         return [
+            ReachFields::country(),
             // One way to reach the lead is enough. Many Facebook leads have only a Messenger chat.
-            static::number('phone')->label('Phone number')->placeholder('01XXXXXXXXX')
+            ReachFields::number('phone')->label('Phone number')->placeholder('01XXXXXXXXX')
                 ->requiredWithoutAll(['whatsapp', 'email', 'messenger_url'])
                 ->validationMessages(['required_without_all' => 'Add a phone number or another way to reach them, such as an email or a Messenger link.']),
-            TextInput::make('email')->email()->maxLength(255),
-            static::knownNumber(),
+            ReachFields::email(),
+            ReachFields::known(),
             TextInput::make('address')->maxLength(500),
         ];
-    }
-
-    /** Looked up as soon as it is typed. A tick for the previous number does not count for a new one. */
-    private static function number(string $name): TextInput
-    {
-        return TextInput::make($name)->tel()->maxLength(30)
-            ->live(onBlur: true)
-            ->afterStateUpdated(fn (Set $set) => $set('number_checked', false));
-    }
-
-    /** Warns before the same business is added again. Saving needs a tick, because one person can own two businesses. */
-    private static function knownNumber(): Group
-    {
-        $owners = fn (Get $get, ?Lead $record): Collection => KnownNumbers::owners([$get('phone'), $get('whatsapp')], $record);
-
-        return Group::make([
-            Callout::make('This number is already in the system')->warning()
-                ->description(fn (Get $get, ?Lead $record) => KnownNumbers::describe($owners($get, $record))),
-            Checkbox::make('number_checked')->label('I checked: this is a different business, save it anyway')
-                ->accepted()
-                ->validationMessages(['accepted' => 'This number is already in the system. Tick this only if it is a different business.'])
-                ->dehydrated(false),
-        ])->visible(fn (Get $get, ?Lead $record) => $owners($get, $record)->isNotEmpty())->columnSpanFull();
     }
 
     /** @return array<int, Component> */
     private static function chats(): array
     {
         return [
-            static::number('whatsapp')->label('WhatsApp number')->placeholder('Same as phone'),
+            ReachFields::number('whatsapp')->label('WhatsApp number')->placeholder('Same as phone'),
             TextInput::make('messenger_url')->label('Messenger link')->url()->rule('url:http,https')
                 ->placeholder('https://m.me/…')->maxLength(255),
         ];

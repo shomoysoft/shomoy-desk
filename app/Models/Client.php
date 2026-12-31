@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\ClientStatus;
+use App\Models\Concerns\CleansPhoneNumbers;
 use App\Models\Concerns\IsBusiness;
+use App\Support\PhoneNumber;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,11 +16,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 #[Fillable([
-    'company_name', 'business_type', 'status', 'contact_person', 'designation', 'phone', 'email', 'address', 'website', 'notes',
+    'company_name', 'business_type', 'status', 'contact_person', 'designation', 'phone', 'email', 'country', 'address', 'website', 'notes',
     'assigned_to',
 ])]
 class Client extends Model
 {
+    use CleansPhoneNumbers;
+
     /** @use HasFactory<ClientFactory> */
     use HasFactory;
 
@@ -43,6 +47,11 @@ class Client extends Model
     public function businessName(): string
     {
         return $this->company_name;
+    }
+
+    protected function numberCountry(): ?string
+    {
+        return $this->country;
     }
 
     public function storageFolder(): string
@@ -100,6 +109,8 @@ class Client extends Model
 
     protected static function booted(): void
     {
+        static::saving(fn (Client $client) => $client->country ??= PhoneNumber::country($client->phone));
+
         // A client added by an employee is theirs, otherwise they could not see it.
         static::creating(function (Client $client) {
             if (auth()->user()?->isAdmin() === false) {

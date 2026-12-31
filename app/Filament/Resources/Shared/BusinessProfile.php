@@ -6,12 +6,16 @@ use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use App\Models\Requirement;
+use App\Support\Country;
+use Closure;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Filters\SelectFilter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
@@ -106,6 +110,14 @@ class BusinessProfile
                     .($requirement->description ? ": {$requirement->description}" : '')
                     .($requirement->notes ? " Internal notes: {$requirement->notes}" : ''))
                 ->all());
+    }
+
+    /** Only the countries that are in the list. @param  Closure(): Builder  $query */
+    public static function countryFilter(Closure $query): SelectFilter
+    {
+        return SelectFilter::make('country')->multiple()
+            ->options(fn () => $query()->toBase()->whereNotNull('country')->distinct()->pluck('country')
+                ->mapWithKeys(fn (string $code) => [$code => Country::name($code)])->sort()->all());
     }
 
     public static function longText(string $field, string $label): TextEntry

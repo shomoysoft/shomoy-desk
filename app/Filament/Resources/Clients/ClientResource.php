@@ -6,6 +6,7 @@ use App\Enums\ClientStatus;
 use App\Enums\ProjectStatus;
 use App\Filament\Actions\AssignAction;
 use App\Filament\Forms\LeadFields;
+use App\Filament\Forms\ReachFields;
 use App\Filament\Resources\Clients\Pages\CreateClient;
 use App\Filament\Resources\Clients\Pages\EditClient;
 use App\Filament\Resources\Clients\Pages\ListClients;
@@ -19,6 +20,8 @@ use App\Filament\Resources\Shared\BusinessProfile;
 use App\Filament\Resources\Shared\DocumentsRelationManager;
 use App\Models\Client;
 use App\Models\Lead;
+use App\Support\Country;
+use App\Support\PhoneNumber;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -41,6 +44,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use UnitEnum;
 
 class ClientResource extends Resource
@@ -70,6 +74,11 @@ class ClientResource extends Resource
         return array_filter(['Contact' => $record->contact_person, 'Phone' => $record->phone]);
     }
 
+    public static function getGlobalSearchResults(string $search): Collection
+    {
+        return parent::getGlobalSearchResults(PhoneNumber::searchTerm($search));
+    }
+
     /** Form fields, also reused for "create client" inside the project form. */
     public static function formFields(): array
     {
@@ -94,8 +103,10 @@ class ClientResource extends Resource
         return [
             TextInput::make('contact_person')->maxLength(255),
             TextInput::make('designation')->placeholder('e.g. Managing Director')->maxLength(255),
-            TextInput::make('phone')->tel()->maxLength(30),
-            TextInput::make('email')->email()->maxLength(255),
+            ReachFields::country(),
+            ReachFields::number('phone'),
+            ReachFields::email(),
+            ReachFields::known(),
         ];
     }
 
@@ -148,6 +159,7 @@ class ClientResource extends Resource
                         TextEntry::make('company_name')->label('Company / client name')->weight('bold'),
                         TextEntry::make('business_type')->placeholder('—'),
                         TextEntry::make('website')->placeholder('—')->url(fn ($state) => $state, shouldOpenInNewTab: true),
+                        TextEntry::make('country')->placeholder('—')->formatStateUsing(fn (string $state) => Country::name($state)),
                         TextEntry::make('address')->placeholder('—'),
                         TextEntry::make('notes')->placeholder('—')->columnSpanFull()->prose(),
                     ]),
@@ -237,6 +249,7 @@ class ClientResource extends Resource
                 TextColumn::make('business_type')->searchable()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('phone')->searchable()->placeholder('—'),
                 TextColumn::make('email')->searchable()->placeholder('—')->toggleable(),
+                TextColumn::make('country')->formatStateUsing(fn (string $state) => Country::name($state))->placeholder('—')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('projects_count')->label('Projects')->sortable()->alignCenter()
                     ->visible(fn () => ProjectResource::canAccess()),
                 TextColumn::make('total_value')->label('Value')->numeric(0)->prefix('৳')->sortable()
@@ -253,6 +266,7 @@ class ClientResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->options(ClientStatus::class),
+                BusinessProfile::countryFilter(fn () => static::getEloquentQuery()),
                 SelectFilter::make('assigned_to')->label('Assigned person')->relationship('assignee', 'name')
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])

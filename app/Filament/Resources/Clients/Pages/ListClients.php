@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Clients\Pages;
 
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Shared\SearchesPhoneNumbers;
 use App\Models\Client;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -11,6 +12,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ListClients extends ListRecords
 {
+    use SearchesPhoneNumbers;
+
     protected static string $resource = ClientResource::class;
 
     protected function getHeaderActions(): array

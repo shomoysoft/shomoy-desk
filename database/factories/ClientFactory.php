@@ -14,7 +14,7 @@ class ClientFactory extends Factory
             'company_name' => fake()->company(),
             'contact_person' => fake()->name(),
             'designation' => 'Managing Director',
-            'phone' => '01'.fake()->numerify('#########'),
+            'phone' => '017'.fake()->numerify('########'),
             'email' => fake()->companyEmail(),
             'address' => fake()->address(),
         ];

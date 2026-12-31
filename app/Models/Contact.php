@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ActivityType;
 use App\Enums\ContactRole;
 use App\Models\Concerns\BelongsToBusiness;
+use App\Models\Concerns\CleansPhoneNumbers;
 use App\Support\PhoneNumber;
 use Database\Factories\ContactFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -21,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Contact extends Model
 {
     use BelongsToBusiness;
+    use CleansPhoneNumbers;
 
     /** @use HasFactory<ContactFactory> */
     use HasFactory;
@@ -62,6 +64,11 @@ class Contact extends Model
     public function label(): string
     {
         return $this->name.($this->designation ? " ({$this->designation})" : '').($this->is_active ? '' : ' (inactive)');
+    }
+
+    protected function numberCountry(): ?string
+    {
+        return ($this->lead ?? $this->client)?->country;
     }
 
     public function isPrimary(): bool
