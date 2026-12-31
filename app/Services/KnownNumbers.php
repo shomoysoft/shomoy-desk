@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Client;
 use App\Models\Contact;
 use App\Models\Lead;
-use App\Models\User;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
@@ -31,7 +30,7 @@ class KnownNumbers
         $contacts = Contact::query()->get(['id', 'lead_id', 'client_id', 'phone', 'whatsapp'])
             ->filter(fn (Contact $contact) => static::keys([$contact->phone, $contact->whatsapp])->intersect($keys)->isNotEmpty());
 
-        $leads = Lead::with(['assignee', 'participants'])->whereKeyNot($lead?->getKey())
+        $leads = Lead::with('assignee')->whereKeyNot($lead?->getKey())
             ->findMany($contacts->pluck('lead_id')->filter()->unique());
 
         // A converted lead and its client are the same business.
@@ -42,27 +41,25 @@ class KnownNumbers
     }
 
     /**
-     * One line for each owner. The user gets no name or link for a business they may not open, only whom to ask.
+     * Just enough to recognise the business. Colleagues who may not open it see this too, so there is no link and nothing
+     * they talked about.
      *
      * @param  Collection<int, Lead|Client>  $owners
      */
-    public static function describe(Collection $owners, User $user): HtmlString
+    public static function describe(Collection $owners): HtmlString
     {
-        return new HtmlString($owners->map(function (Lead|Client $owner) use ($user): string {
-            $kind = $owner instanceof Lead ? 'lead' : 'client';
-            $person = $owner->assignee ? e($owner->assignee->name) : null;
+        return new HtmlString($owners->map(function (Lead|Client $owner): string {
+            $isLead = $owner instanceof Lead;
+            $details = array_filter([
+                'Contact person' => $isLead ? $owner->name : $owner->contact_person,
+                'Business type' => $owner->business_type,
+                'Assigned to' => $owner->assignee->name ?? 'Nobody yet',
+                'Added' => $owner->created_at?->format('d M Y'),
+            ]);
 
-            if ($user->can('view', $owner)) {
-                $url = route("filament.admin.resources.{$kind}s.view", ['record' => $owner]);
-
-                return '<a href="'.e($url).'" target="_blank" class="fi-link" style="display: inline; text-decoration: underline">'.e($owner->businessName())."</a> ({$kind}, "
-                    .($person ? "assigned to {$person}" : 'not assigned').')';
-            }
-
-            return $person
-                ? "A {$kind} assigned to {$person}. Talk to them or an admin first."
-                : "A {$kind} that is not assigned to anyone. Ask an admin to give it to you.";
-        })->implode('<br>'));
+            return '<strong>'.e($owner->businessName()).'</strong> ('.($isLead ? 'lead' : 'client').')<br>'
+                .collect($details)->map(fn (string $value, string $label) => "{$label}: ".e($value))->implode('<br>');
+        })->implode('<br><br>'));
     }
 
     /** @param  array<int, string|null>  $numbers @return Collection<int, string> */

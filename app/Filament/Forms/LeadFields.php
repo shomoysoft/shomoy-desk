@@ -161,7 +161,7 @@ class LeadFields
 
         return Group::make([
             Callout::make('This number is already in the system')->warning()
-                ->description(fn (Get $get, ?Lead $record) => KnownNumbers::describe($owners($get, $record), auth()->user())),
+                ->description(fn (Get $get, ?Lead $record) => KnownNumbers::describe($owners($get, $record))),
             Checkbox::make('number_checked')->label('I checked: this is a different business, save it anyway')
                 ->accepted()
                 ->validationMessages(['accepted' => 'This number is already in the system. Tick this only if it is a different business.'])

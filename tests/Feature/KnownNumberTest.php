@@ -36,13 +36,17 @@ class KnownNumberTest extends TestCase
         return Livewire::test(ListLeads::class)->mountAction('create')->fillForm($data);
     }
 
-    public function test_a_number_of_a_hidden_lead_says_whom_to_ask_without_showing_the_lead(): void
+    public function test_a_known_number_shows_enough_to_recognise_the_lead_and_nothing_confidential(): void
     {
-        $lead = Lead::factory()->create(['business_name' => 'Secret Traders', 'phone' => '+880 1711-111111', 'assigned_to' => $this->colleague->id]);
+        $lead = Lead::factory()->create([
+            'business_name' => '<b>Karim</b> Traders', 'name' => 'Abdul Karim', 'business_type' => 'Wholesale shop', 'phone' => '+880 1711-111111',
+            'assigned_to' => $this->colleague->id, 'email' => 'secret@example.com', 'budget' => 'Secret budget', 'notes' => 'Secret notes',
+            'business_overview' => 'Secret overview',
+        ]);
 
         $form = $this->type(['name' => 'Karim', 'phone' => '01711111111'])
-            ->assertMountedActionModalSee(['This number is already in the system', 'Nadia Colleague'])
-            ->assertMountedActionModalDontSee(['Secret Traders', LeadResource::getUrl('view', ['record' => $lead])]);
+            ->assertMountedActionModalSee(['This number is already in the system', '<b>Karim</b> Traders', 'Abdul Karim', 'Wholesale shop', 'Nadia Colleague'])
+            ->assertMountedActionModalDontSee(['secret@example.com', 'Secret budget', 'Secret notes', 'Secret overview', LeadResource::getUrl('view', ['record' => $lead])]);
 
         $form->callMountedAction()->assertHasFormErrors(['number_checked']);
         $this->assertSame(1, Lead::count());
@@ -51,13 +55,14 @@ class KnownNumberTest extends TestCase
         $this->assertSame(2, Lead::count());
     }
 
-    public function test_an_own_lead_is_named_with_a_link(): void
+    public function test_an_admin_gets_no_link_either(): void
     {
-        $lead = Lead::factory()->create(['business_name' => '<b>Karim</b> Traders', 'whatsapp' => '01711111111', 'assigned_to' => auth()->id()]);
+        $lead = Lead::factory()->create(['business_name' => 'Karim Traders', 'whatsapp' => '01711111111']);
+        $this->actingAs(User::factory()->admin()->create());
 
         $this->type(['name' => 'Karim', 'phone' => '8801711111111'])
-            ->assertMountedActionModalSee('<b>Karim</b> Traders')
-            ->assertMountedActionModalSee(LeadResource::getUrl('view', ['record' => $lead]));
+            ->assertMountedActionModalSee('Karim Traders')
+            ->assertMountedActionModalDontSee(LeadResource::getUrl('view', ['record' => $lead]));
     }
 
     public function test_an_unassigned_lead_and_a_client_are_found_too(): void
@@ -66,7 +71,7 @@ class KnownNumberTest extends TestCase
         Client::factory()->create(['phone' => '01722222222', 'assigned_to' => $this->colleague->id]);
 
         $this->type(['phone' => '01711111111', 'whatsapp' => '01722222222'])
-            ->assertMountedActionModalSee(['A lead that is not assigned to anyone', 'A client assigned to Nadia Colleague']);
+            ->assertMountedActionModalSee(['(lead)', 'Assigned to: Nobody yet', '(client)', 'Assigned to: Nadia Colleague']);
     }
 
     public function test_another_number_removes_the_warning_and_the_tick(): void
