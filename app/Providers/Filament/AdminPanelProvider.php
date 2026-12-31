@@ -84,14 +84,25 @@ class AdminPanelProvider extends PanelProvider
                     .fi-main-sidebar .fi-sidebar-item-btn > .fi-icon { width: 1.25rem; height: 1.25rem; }
                     .fi-main-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn { background: var(--primary-600); box-shadow: 0 1px 3px rgb(0 0 0 / .2); }
                     .fi-main-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > :is(.fi-icon, .fi-sidebar-item-label) { color: #fff; }
+                    /* Cards: a soft shadow on a slightly darker page, instead of a line around them. */
+                    .fi-body { --card-shadow: 0 1px 2px rgb(15 23 42 / .05), 0 6px 20px -4px rgb(15 23 42 / .1); background: var(--gray-100); }
+                    .dark .fi-body, .dark.fi-body { --card-shadow: inset 0 1px 0 rgb(255 255 255 / .06), 0 6px 20px -4px rgb(0 0 0 / .6); background: var(--gray-950); }
+                    .fi-section:not(.fi-section-not-contained, .fi-aside), .fi-section.fi-aside > .fi-section-content-ctn, .fi-ta-ctn, .fi-sc-tabs.fi-contained,
+                    .fi-tabs:not(.fi-contained), .fi-wi-stats-overview-stat:not(:focus-visible),
+                    .fi-ta-content-grid .fi-ta-record, .meeting-card { box-shadow: var(--card-shadow); }
+                    /* A card inside a card is a shade, not another shadow. */
+                    .fi-section .fi-in-repeatable .fi-in-repeatable-item { box-shadow: none; background: var(--gray-50); }
+                    .dark .fi-section .fi-in-repeatable .fi-in-repeatable-item { background: rgb(255 255 255 / .05); }
+                    a.fi-wi-stats-overview-stat { transition: box-shadow .15s, transform .15s; }
+                    a.fi-wi-stats-overview-stat:hover { transform: translateY(-2px); }
                     /* Meetings: a card each, with a bar on top that says how, with who and when. */
                     .fi-ta-content:has(> .meeting-card) { background: var(--gray-50); }
                     .dark .fi-ta-content:has(> .meeting-card) { background: transparent; }
                     .meeting-card { --bar: var(--gray-100); --line: var(--gray-200); --mark: #fff; overflow: hidden; }
                     .dark .meeting-card { --bar: rgb(255 255 255 / .06); --line: rgb(255 255 255 / .1); --mark: rgb(255 255 255 / .1); }
-                    .meeting-planned { --bar: var(--info-100); --line: var(--info-200); --mark: var(--info-600); box-shadow: 0 0 0 1px var(--info-300) !important; }
+                    .meeting-planned { --bar: var(--info-100); --line: var(--info-200); --mark: var(--info-600); box-shadow: 0 1px 2px rgb(15 23 42 / .05), 0 6px 20px -4px color-mix(in srgb, var(--info-500) 35%, transparent) !important; }
                     .dark .meeting-planned { --bar: color-mix(in srgb, var(--info-500) 18%, transparent); --line: color-mix(in srgb, var(--info-500) 35%, transparent);
-                        --mark: var(--info-600); box-shadow: 0 0 0 1px var(--info-700) !important; }
+                        --mark: var(--info-600); }
                     .meeting-card .fi-ta-record-content-ctn { gap: 0 !important; padding: 0 !important; }
                     .meeting-card .fi-ta-record-content { padding: 0 !important; }
                     .meeting-card .fi-ta-col:not(:has(.fi-ta-text-item, .fi-ta-placeholder, .fi-icon)) { display: none; }
