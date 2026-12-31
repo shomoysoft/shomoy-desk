@@ -629,6 +629,23 @@ class RolePermissionTest extends TestCase
         $this->assertSame($leads->count(), Lead::visibleTo($employee)->count());
     }
 
+    public function test_an_admin_has_a_tab_with_their_own_leads(): void
+    {
+        $this->actingAs($admin = User::factory()->admin()->create());
+        $mine = Lead::factory()->create(['assigned_to' => $admin->id]);
+        $theirs = Lead::factory()->create(['assigned_to' => User::factory()->create()->id]);
+        $nobodys = Lead::factory()->create();
+
+        Livewire::test(ListLeads::class)
+            ->assertSee('My leads')
+            ->set('activeTab', 'mine')
+            ->assertCanSeeTableRecords([$mine])
+            ->assertCanNotSeeTableRecords([$theirs, $nobodys]);
+
+        $this->signInWith(['leads' => ['view']]);
+        Livewire::test(ListLeads::class)->assertDontSee('My leads');
+    }
+
     public function test_a_deactivated_admin_cannot_open_files(): void
     {
         $receipt = DocumentGenerator::receipt(Payment::first());

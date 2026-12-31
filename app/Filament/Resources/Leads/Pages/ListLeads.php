@@ -11,6 +11,7 @@ use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 
 class ListLeads extends ListRecords
@@ -44,6 +45,11 @@ class ListLeads extends ListRecords
     {
         $tabs = [
             'all' => Tab::make('All'),
+            // Everybody else sees little more than their own leads anyway.
+            ...(auth()->user()->isAdmin() ? ['mine' => Tab::make('My leads')
+                ->icon(Heroicon::OutlinedUser)
+                ->badge(Lead::query()->where('assigned_to', auth()->id())->count() ?: null)
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('assigned_to', auth()->id()))] : []),
             'upcoming' => Tab::make('Upcoming')
                 ->badge(LeadResource::getEloquentQuery()->upcoming()->count() ?: null)
                 ->modifyQueryUsing(fn (Builder $query) => $query->upcoming()),

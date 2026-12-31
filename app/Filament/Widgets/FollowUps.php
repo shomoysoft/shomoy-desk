@@ -9,6 +9,7 @@ use App\Models\Activity;
 use App\Models\Client;
 use App\Models\Lead;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
 use Illuminate\Support\Str;
@@ -33,6 +34,7 @@ class FollowUps extends TableWidget
             ->query(Activity::query()->planned()->ofBusinessesVisibleTo(auth()->user())
                 ->with(['lead.participants', 'client', 'project.client'])->orderBy('happened_at')->orderBy('id'))
             ->paginated([5, 10, 25])
+            ->paginationMode(PaginationMode::Default)
             ->defaultPaginationPageOption(5)
             ->emptyStateHeading('No meetings scheduled')
             ->emptyStateDescription('Schedule one on the page of a lead or client.')

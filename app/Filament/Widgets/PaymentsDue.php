@@ -7,6 +7,7 @@ use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Models\PaymentRequest;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
 
@@ -29,6 +30,7 @@ class PaymentsDue extends TableWidget
         return $table
             ->query(PaymentRequestResource::getEloquentQuery()->open()->with(['project.client', 'payments'])->orderByRaw('due_date IS NULL')->orderBy('due_date'))
             ->paginated([5, 10])
+            ->paginationMode(PaginationMode::Default)
             ->defaultPaginationPageOption(5)
             ->emptyStateHeading('No payments due')
             ->emptyStateDescription('Every payment request has been paid.')

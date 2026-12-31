@@ -22,6 +22,7 @@ use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Shared\ActivitiesRelationManager;
 use App\Filament\Resources\Shared\DocumentsRelationManager;
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Widgets\FollowUps;
 use App\Filament\Widgets\PaymentsDue;
 use App\Filament\Widgets\RecentProjects;
 use App\Filament\Widgets\RevenueChart;
@@ -282,6 +283,27 @@ class AdminPanelTest extends TestCase
 
         Livewire::test(ListLeads::class)->assertSee('Per page: 10')->assertDontSeeHtml('<select')
             ->set('tableRecordsPerPage', '25')->assertSee('Per page: 25')->assertCanSeeTableRecords(Lead::all());
+    }
+
+    public function test_rows_per_page_is_above_the_table_and_the_page_numbers_are_below_it(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        Lead::factory()->count(12)->create();
+        $total = Lead::count();
+
+        Livewire::test(ListLeads::class)
+            ->assertSeeInOrder(['Per page: 10', 'Business / client', "Showing 1 to 10 of {$total} results", 'Go to page 2'])
+            ->set('tableRecordsPerPage', '25')
+            // A single page has its number too.
+            ->assertSeeInOrder(['Per page: 25', 'Service they need', "Showing 1 to {$total} of {$total} results", 'Go to page 1']);
+    }
+
+    public function test_a_table_without_a_toolbar_has_rows_per_page_below_it(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        Lead::factory()->withFollowUp(now())->create();
+
+        Livewire::test(FollowUps::class)->assertSeeInOrder(['Per page: 5', 'Go to page 1']);
     }
 
     public function test_pages_open_without_a_full_reload_but_files_do_not(): void

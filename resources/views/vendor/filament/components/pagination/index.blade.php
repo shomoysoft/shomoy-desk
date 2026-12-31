@@ -1,4 +1,4 @@
-{{-- A copy of Filament's own view. Only the "Per page" box differs: a dropdown instead of the plain one of the browser. --}}
+{{-- A copy of Filament's own view. The "Per page" box is a dropdown that moves to the toolbar of the table, and the page numbers also show for a single page. --}}
 @props([
     'currentPageOptionProperty' => 'tableRecordsPerPage',
     'extremeLinks' => false,
@@ -9,12 +9,17 @@
 @php
     use Filament\Support\Icons\Heroicon;
     use Filament\Support\View\SupportIconAlias;
+    use Filament\Tables\Contracts\HasTable;
     use Illuminate\Contracts\Pagination\CursorPaginator;
     use Illuminate\Pagination\LengthAwarePaginator;
     use Illuminate\Support\Number;
 
     $isRtl = __('filament-panels::layout.direction') === 'rtl';
     $isSimple = ! $paginator instanceof LengthAwarePaginator;
+
+    // Tables with a toolbar show it there, see AppServiceProvider.
+    $table = $this instanceof HasTable ? $this->getTable() : null;
+    $isPerPageInToolbar = $table && ($table->isSearchable() || $table->isFilterable() || $table->hasColumnManager());
 @endphp
 
 <nav
@@ -62,29 +67,9 @@
         </span>
     @endif
 
-    @if (count($pageOptions) > 1)
-        <div class="fi-pagination-records-per-page-select-ctn">
-            <x-filament::dropdown placement="top" width="per-page-menu">
-                <x-slot name="trigger">
-                    <x-filament::button color="gray" size="sm" icon="heroicon-m-chevron-down" icon-position="after">
-                        {{ __('filament::components/pagination.fields.records_per_page.label') }}: {{ $this->{$currentPageOptionProperty} === 'all' ? __('filament::components/pagination.fields.records_per_page.options.all') : $this->{$currentPageOptionProperty} }}
-                    </x-filament::button>
-                </x-slot>
-
-                <x-filament::dropdown.list>
-                    @foreach ($pageOptions as $option)
-                        <x-filament::dropdown.list.item
-                            :color="(string) $this->{$currentPageOptionProperty} === (string) $option ? 'primary' : 'gray'"
-                            :wire:click="'$set(\'' . $currentPageOptionProperty . '\', \'' . $option . '\')'"
-                            x-on:click="close"
-                        >
-                            {{ $option === 'all' ? __('filament::components/pagination.fields.records_per_page.options.all') : $option }}
-                        </x-filament::dropdown.list.item>
-                    @endforeach
-                </x-filament::dropdown.list>
-            </x-filament::dropdown>
-        </div>
-    @endif
+    @unless ($isPerPageInToolbar)
+        @include('filament.per-page', ['current' => $this->{$currentPageOptionProperty}, 'options' => $pageOptions, 'property' => $currentPageOptionProperty])
+    @endunless
 
     @if ($paginator->hasMorePages())
         @php
@@ -106,7 +91,7 @@
         </x-filament::button>
     @endif
 
-    @if ((! $isSimple) && $paginator->hasPages())
+    @if (! $isSimple)
         <ol class="fi-pagination-items">
             @if (! $paginator->onFirstPage())
                 @if ($extremeLinks)

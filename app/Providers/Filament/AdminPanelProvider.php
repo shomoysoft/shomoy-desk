@@ -112,6 +112,26 @@ class AdminPanelProvider extends PanelProvider
                         .meeting-head { min-height: 4.75rem; padding-inline-end: 13rem; }
                         .meeting-planned .meeting-head { padding-inline-start: 13rem; }
                     }
+                    /* Below a table: how many there are and the page numbers, on every screen size. */
+                    .fi-pagination:not(.fi-simple) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem .75rem; }
+                    .fi-pagination:not(.fi-simple) :is(.fi-pagination-previous-btn, .fi-pagination-next-btn) { display: none; }
+                    .fi-pagination .fi-pagination-overview { display: inline; }
+                    .fi-pagination .fi-pagination-items { display: flex; margin-inline-start: auto; }
+                    .fi-ta-header-toolbar > :nth-child(2) { flex-wrap: wrap; justify-content: flex-end; row-gap: .5rem; }
+                    @media (max-width: 40rem) { .fi-ta-header-toolbar .fi-ta-search-field { flex: 1 1 8rem; min-width: 0; } }
+                    /* Loading: a turning ring, with what is about to be replaced faded out behind it. #nprogress is the bar
+                       that Livewire shows on top while it opens a page that takes longer than a moment. */
+                    @keyframes loading-turn { to { transform: rotate(1turn); } }
+                    @keyframes loading-appear { from { opacity: 0; } }
+                    body:has(> #nprogress)::after, .table-loading::after { content: ''; box-sizing: border-box; width: 2.75rem; height: 2.75rem;
+                        border: .25rem solid color-mix(in srgb, var(--primary-500) 22%, transparent); border-top-color: var(--primary-600); border-radius: 50%;
+                        animation: loading-turn .7s linear infinite, loading-appear .2s ease-out; pointer-events: none; }
+                    body:has(> #nprogress)::after { position: fixed; inset: 0; margin: auto; z-index: 50; }
+                    .table-loading { display: none; position: relative; z-index: 10; height: 0; justify-content: center; }
+                    .table-loading::after { position: absolute; top: 5rem; }
+                    .fi-main, .fi-ta-content-ctn { transition: opacity .15s; }
+                    body:has(> #nprogress) .fi-main, .table-loading[style*="flex"] ~ .fi-ta-content-ctn { opacity: .4; }
+                    @media (prefers-reduced-motion: reduce) { body:has(> #nprogress)::after, .table-loading::after { animation-duration: 2.5s, .01s; } }
                     :disabled, [aria-disabled="true"], .fi-disabled { cursor: not-allowed; }
                 </style>
                 <script>
