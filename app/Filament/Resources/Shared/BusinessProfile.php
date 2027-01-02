@@ -34,7 +34,7 @@ class BusinessProfile
                 ->badge(fn (Lead|Client $record) => $record->communications()->count() ?: null)
                 ->schema([static::panel(InteractionsRelationManager::class, $page)]),
             Tab::make('Contacts')->icon(Heroicon::OutlinedUsers)
-                ->badge(fn (Lead|Client $record) => $record->contacts()->count() ?: null)
+                ->badge(fn (Lead|Client $record) => static::contactCount($record) ?: null)
                 ->schema([static::panel(ContactsRelationManager::class, $page)]),
         ];
     }
@@ -63,17 +63,23 @@ class BusinessProfile
             ]);
     }
 
+    /** Counted once; refresh() on the record forgets it. */
+    private static function contactCount(Lead|Client $record): int
+    {
+        return $record->contacts_count ?? $record->loadCount('contacts')->contacts_count;
+    }
+
     /** Where the relationship stands now. @return array<int, TextEntry> */
     public static function relationship(): array
     {
         return [
             TextEntry::make('assignee.name')->label('Assigned person')->placeholder('Nobody'),
-            TextEntry::make('contacts_total')->label('Contacts')->state(fn (Lead|Client $record) => $record->contacts()->count()),
+            TextEntry::make('contacts_total')->label('Contacts')->state(fn (Lead|Client $record) => static::contactCount($record)),
             TextEntry::make('last_communication')->placeholder('Never')
                 ->state(fn (Lead|Client $record) => $record->lastContactAt())
                 ->dateTime('d M Y, h:i A'),
             TextEntry::make('next_schedule')->label('Next meeting')->placeholder('Nothing planned')->weight('bold')
-                ->state(fn (Lead|Client $record) => $record->nextScheduleAt())
+                ->state(fn (Lead|Client $record) => $record->nextSchedule?->happened_at)
                 ->dateTime('d M Y, h:i A'),
         ];
     }

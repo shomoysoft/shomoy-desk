@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\ActivityType;
+use App\Enums\ProjectStatus;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\EditClient;
 use App\Filament\Resources\Clients\Pages\ViewClient;
@@ -325,6 +326,41 @@ class BusinessProfileTest extends TestCase
 
         $this->assertSame(0, Project::count());
         $this->assertSame('Agreed on the price', $client->communications()->sole()->description);
+    }
+
+    public function test_more_contacts_do_not_need_more_queries(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $lead = Lead::factory()->create();
+        $queries = function () use ($lead): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->tab(ContactsRelationManager::class, $lead->fresh())->assertOk();
+
+            return count(DB::getQueryLog());
+        };
+        Contact::factory()->create(['client_id' => null, 'lead_id' => $lead->id]);
+        $queries();
+        $withTwo = $queries();
+
+        Contact::factory()->count(5)->create(['client_id' => null, 'lead_id' => $lead->id]);
+
+        $this->assertSame($withTwo, $queries());
+    }
+
+    public function test_the_account_of_a_client_leaves_out_what_cancelled_projects_are_worth(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $client = Client::factory()->create();
+        foreach ([[ProjectStatus::InProgress, 70000, 20000], [ProjectStatus::Completed, 30000, 30000], [ProjectStatus::Cancelled, 90000, 5000]] as [$status, $value, $received]) {
+            Project::factory()->create(['client_id' => $client->id, 'status' => $status, 'total_value' => $value])
+                ->forceFill(['amount_received' => $received])->save();
+        }
+
+        Livewire::test(ViewClient::class, ['record' => $client->id])
+            ->assertSeeInOrder(['Projects', '3', 'Active', '1', 'Total project value', taka(100000), 'Received', taka(55000), 'Outstanding', taka(50000)]);
+        Livewire::test(ViewClient::class, ['record' => Client::factory()->create()->id])
+            ->assertSeeInOrder(['Total project value', taka(0), 'Received', taka(0), 'Outstanding', taka(0)]);
     }
 
     public function test_the_latest_meetings_on_a_profile_are_loaded_once(): void

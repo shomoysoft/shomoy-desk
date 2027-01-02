@@ -15,6 +15,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -87,10 +88,10 @@ trait IsBusiness
         return $this->activities()->contact()->latest('happened_at')->first()?->happened_at;
     }
 
-    /** The earliest contact that is still planned. */
-    public function nextScheduleAt(): ?CarbonInterface
+    /** The next scheduled meeting. It stays the next one after its time has passed, until it is completed, cancelled or moved. */
+    public function nextSchedule(): HasOne
     {
-        return $this->activities()->planned()->oldest('happened_at')->first()?->happened_at;
+        return $this->hasOne(Activity::class)->ofMany(['happened_at' => 'min', 'id' => 'min'], fn (Builder $query) => $query->planned());
     }
 
     /** Records worth keeping, so the business must not be deleted. */

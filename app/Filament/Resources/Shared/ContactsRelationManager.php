@@ -51,7 +51,7 @@ class ContactsRelationManager extends RelationManager
 
         return $table
             ->recordTitleAttribute('name')
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead', 'client']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['lead', 'client'])->withUsage())
             ->defaultSort(fn (Builder $query) => $query->orderByDesc('is_active')->orderBy('id'))
             ->emptyStateHeading('No contacts yet')
             ->emptyStateDescription('Add the owner first, then the managers you talk to.')

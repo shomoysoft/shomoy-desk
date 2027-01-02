@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRequestStatus;
+use App\Enums\ProjectStatus;
 use App\Filament\Pages\Settings;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
@@ -126,6 +127,27 @@ class AdminPanelTest extends TestCase
         foreach ([StatsOverview::class, RevenueChart::class, PaymentsDue::class, RecentProjects::class] as $widget) {
             Livewire::test($widget)->assertOk();
         }
+    }
+
+    public function test_the_dashboard_figures_leave_out_cancelled_projects_and_earlier_months(): void
+    {
+        $this->actingAs($this->admin);
+        $this->travelTo('2027-03-15 10:00:00');
+        Project::query()->delete();
+        Livewire::test(StatsOverview::class)->assertSeeInOrder(['Projects', '0', '0 active · 0 completed', taka(0), 'Nothing overdue']);
+
+        $active = Project::factory()->create(['status' => ProjectStatus::InProgress, 'total_value' => 70000]);
+        Project::factory()->create(['status' => ProjectStatus::Completed, 'total_value' => 10000]);
+        Project::factory()->create(['status' => ProjectStatus::Cancelled, 'total_value' => 90000]);
+        foreach (['2027-02-28' => 4000, '2027-03-01' => 6000] as $day => $amount) {
+            Payment::create(['project_id' => $active->id, 'amount' => $amount, 'method' => PaymentMethod::Cash, 'paid_at' => $day]);
+        }
+
+        Livewire::test(StatsOverview::class)->assertSeeInOrder([
+            'Projects', '3', '1 active · 1 completed',
+            'Total project value', taka(80000), 'Received this month: '.taka(6000),
+            'Received', taka(10000), 'Outstanding', taka(70000),
+        ]);
     }
 
     public function test_recording_a_payment_from_a_request_marks_it_paid_and_creates_a_receipt(): void

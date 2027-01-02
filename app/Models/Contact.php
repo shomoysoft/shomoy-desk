@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /** A person we talk to at a lead or client. Someone who left is made inactive, which keeps their conversations. */
 #[Fillable([
@@ -55,6 +56,26 @@ class Contact extends Model
         return $this->hasMany(Requirement::class);
     }
 
+    public function primaryOfClients(): HasMany
+    {
+        return $this->hasMany(Client::class, 'primary_contact_id');
+    }
+
+    public function primaryOfLeads(): HasMany
+    {
+        return $this->hasMany(Lead::class, 'primary_contact_id');
+    }
+
+    /**
+     * Answers isPrimary() and hasHistory() for a whole list in the query of that list.
+     *
+     * @param  Builder<Contact>  $query
+     */
+    public function scopeWithUsage(Builder $query): void
+    {
+        $query->withExists(['primaryOfClients', 'primaryOfLeads', 'interactions', 'tasks', 'requirements']);
+    }
+
     /** @param  Builder<Contact>  $query */
     public function scopeActive(Builder $query): void
     {
@@ -73,12 +94,18 @@ class Contact extends Model
 
     public function isPrimary(): bool
     {
-        return Client::where('primary_contact_id', $this->id)->exists() || Lead::where('primary_contact_id', $this->id)->exists();
+        return $this->isUsedIn('primaryOfClients') || $this->isUsedIn('primaryOfLeads');
     }
 
     public function hasHistory(): bool
     {
-        return $this->interactions()->exists() || $this->tasks()->exists() || $this->requirements()->exists();
+        return $this->isUsedIn('interactions') || $this->isUsedIn('tasks') || $this->isUsedIn('requirements');
+    }
+
+    /** From withUsage() when the contact was loaded with it, otherwise with a query. */
+    private function isUsedIn(string $relation): bool
+    {
+        return (bool) ($this->getAttribute(Str::snake($relation).'_exists') ?? $this->{$relation}()->exists());
     }
 
     /** The same name with the same phone, WhatsApp number or email. */

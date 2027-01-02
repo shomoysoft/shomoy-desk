@@ -94,12 +94,6 @@ class Lead extends Model
         return $this->belongsToMany(User::class);
     }
 
-    /** The next scheduled meeting. It stays the next one after its time has passed, until it is completed, cancelled or moved. */
-    public function nextSchedule(): HasOne
-    {
-        return $this->hasOne(Activity::class)->ofMany(['happened_at' => 'min', 'id' => 'min'], fn (Builder $query) => $query->planned());
-    }
-
     /** The last conversation or note that someone wrote down. */
     public function latestCommunication(): HasOne
     {

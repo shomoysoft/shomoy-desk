@@ -374,7 +374,7 @@ class ScheduleTest extends TestCase
         $meeting = $this->meeting($lead);
         $client = LeadConverter::convert($lead, ['company_name' => 'Karim Traders', 'project_name' => 'POS'])->client;
 
-        $this->assertTrue($client->nextScheduleAt()->equalTo($meeting->happened_at));
+        $this->assertTrue($client->nextSchedule->happened_at->equalTo($meeting->happened_at));
         $this->history($client)->callAction(TestAction::make('completeSchedule')->table($meeting), data: ['description' => 'Agreed']);
 
         $this->assertSame(ScheduleStatus::Completed, $meeting->refresh()->schedule_status);

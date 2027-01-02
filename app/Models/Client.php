@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'company_name', 'business_type', 'status', 'contact_person', 'designation', 'phone', 'email', 'country', 'address', 'website', 'notes',
@@ -75,6 +76,12 @@ class Client extends Model
     public function projects(): HasMany
     {
         return $this->hasMany(Project::class);
+    }
+
+    /** One row with the totals of all projects, see Project::scopeSelectTotals(). Null without projects. */
+    public function projectTotals(): HasOne
+    {
+        return $this->hasOne(Project::class)->select('client_id')->selectTotals()->groupBy('client_id');
     }
 
     public function payments(): HasManyThrough

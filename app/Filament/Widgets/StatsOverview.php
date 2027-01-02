@@ -2,7 +2,6 @@
 
 namespace App\Filament\Widgets;
 
-use App\Enums\ProjectStatus;
 use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
 use App\Filament\Resources\Payments\PaymentResource;
 use App\Filament\Resources\Projects\ProjectResource;
@@ -24,23 +23,22 @@ class StatsOverview extends StatsOverviewWidget
 
     protected function getStats(): array
     {
-        $billable = ProjectResource::getEloquentQuery()->where('status', '!=', ProjectStatus::Cancelled);
+        $projects = ProjectResource::getEloquentQuery()->selectTotals()->first();
+        $totalValue = (float) $projects->value_sum;
+        $outstanding = (float) $projects->outstanding_sum;
 
-        $totalValue = (float) (clone $billable)->sum('total_value');
-        $received = (float) PaymentResource::getEloquentQuery()->sum('amount');
-        $outstanding = (float) (clone $billable)
-            ->selectRaw('COALESCE(SUM(CASE WHEN total_value > amount_received THEN total_value - amount_received ELSE 0 END), 0) as due')
-            ->value('due');
+        $payments = PaymentResource::getEloquentQuery()->toBase()
+            ->selectRaw('sum(amount) as total, sum(case when paid_at >= ? then amount else 0 end) as this_month', [now()->startOfMonth()->toDateString()])
+            ->first();
+        $received = (float) $payments->total;
+        $thisMonth = (float) $payments->this_month;
 
         $overdue = PaymentRequestResource::getEloquentQuery()->overdue()->with('payments')->get();
         $overdueAmount = $overdue->sum(fn (PaymentRequest $request) => $request->balance());
 
-        $thisMonth = (float) PaymentResource::getEloquentQuery()->whereDate('paid_at', '>=', now()->startOfMonth())->sum('amount');
-
         return [
-            Stat::make('Projects', ProjectResource::getEloquentQuery()->count())
-                ->description(ProjectResource::getEloquentQuery()->whereIn('status', ProjectStatus::active())->count().' active · '
-                    .ProjectResource::getEloquentQuery()->where('status', ProjectStatus::Completed)->count().' completed')
+            Stat::make('Projects', $projects->projects_count)
+                ->description((int) $projects->active_count.' active · '.(int) $projects->completed_count.' completed')
                 ->descriptionIcon(Heroicon::OutlinedBriefcase)
                 ->url(ProjectResource::canAccess() ? ProjectResource::getUrl('index', ['tab' => 'active']) : null),
             Stat::make('Total project value', taka($totalValue))

@@ -26,7 +26,7 @@ class ViewClient extends ViewRecord
     /** Status and next meeting stay visible on every tab. */
     public function getSubheading(): string
     {
-        $next = $this->getRecord()->nextScheduleAt();
+        $next = $this->getRecord()->nextSchedule?->happened_at;
 
         return $this->getRecord()->status->getLabel().' client'.($next ? ' · Next meeting '.$next->format('d M Y, h:i A') : '');
     }

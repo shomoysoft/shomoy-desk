@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Clients;
 
 use App\Enums\ClientStatus;
-use App\Enums\ProjectStatus;
 use App\Filament\Actions\AssignAction;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Forms\ReachFields;
@@ -178,17 +177,17 @@ class ClientResource extends Resource
                     ->schema([
                         Grid::make(2)->visible(fn () => ProjectResource::canAccess())->schema([
                             TextEntry::make('projects_count')->label('Projects')
-                                ->state(fn (Client $record) => $record->projects()->count()),
+                                ->state(fn (Client $record) => (int) $record->projectTotals?->projects_count),
                             TextEntry::make('active_count')->label('Active')
-                                ->state(fn (Client $record) => $record->projects()->whereIn('status', ProjectStatus::active())->count()),
+                                ->state(fn (Client $record) => (int) $record->projectTotals?->active_count),
                         ]),
                         TextEntry::make('value')->label('Total project value')->visible(fn () => auth()->user()->canSeeMoney())
-                            ->state(fn (Client $record) => taka($record->projects()->where('status', '!=', 'cancelled')->sum('total_value'))),
+                            ->state(fn (Client $record) => taka((float) $record->projectTotals?->value_sum)),
                         TextEntry::make('received')->visible(fn () => auth()->user()->canSeeMoney())->label('Received')->color('success')
-                            ->state(fn (Client $record) => taka($record->projects()->sum('amount_received'))),
+                            ->state(fn (Client $record) => taka((float) $record->projectTotals?->received_sum)),
                         TextEntry::make('outstanding')->visible(fn () => auth()->user()->canSeeMoney())->label('Outstanding')->weight('bold')
-                            ->state(fn (Client $record) => taka(static::outstanding($record)))
-                            ->color(fn (Client $record) => static::outstanding($record) > 0 ? 'danger' : 'success'),
+                            ->state(fn (Client $record) => taka((float) $record->projectTotals?->outstanding_sum))
+                            ->color(fn (Client $record) => $record->projectTotals?->outstanding_sum > 0 ? 'danger' : 'success'),
                     ]),
             ]),
         ];
@@ -219,14 +218,6 @@ class ClientResource extends Resource
                             ->url(fn (Lead $record) => LeadResource::getUrl('view', ['record' => $record])),
                     ]),
             ]);
-    }
-
-    public static function outstanding(Client $client): float
-    {
-        return (float) $client->projects()
-            ->where('status', '!=', 'cancelled')
-            ->selectRaw('COALESCE(SUM(CASE WHEN total_value > amount_received THEN total_value - amount_received ELSE 0 END), 0) as due')
-            ->value('due');
     }
 
     public static function table(Table $table): Table

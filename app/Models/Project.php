@@ -102,6 +102,24 @@ class Project extends Model
         }
     }
 
+    /**
+     * The counts and amounts of all projects in the query, in a single row. Cancelled projects are not owed or worth anything.
+     *
+     * @param  Builder<Project>  $query
+     */
+    public function scopeSelectTotals(Builder $query): void
+    {
+        $active = array_column(ProjectStatus::active(), 'value');
+        $cancelled = ProjectStatus::Cancelled->value;
+
+        $query->selectRaw('count(*) as projects_count')
+            ->selectRaw('sum(case when status in ('.implode(', ', array_fill(0, count($active), '?')).') then 1 else 0 end) as active_count', $active)
+            ->selectRaw('sum(case when status = ? then 1 else 0 end) as completed_count', [ProjectStatus::Completed->value])
+            ->selectRaw('sum(case when status <> ? then total_value else 0 end) as value_sum', [$cancelled])
+            ->selectRaw('sum(amount_received) as received_sum')
+            ->selectRaw('sum(case when status <> ? and total_value > amount_received then total_value - amount_received else 0 end) as outstanding_sum', [$cancelled]);
+    }
+
     public function isVisibleTo(User $user): bool
     {
         return $user->isAdmin() || $this->assigned_to === $user->id || (bool) $this->client?->isVisibleTo($user);
