@@ -164,7 +164,7 @@ class Project extends Model
         // Conversations and their attachments belong to the client, so they outlive the project.
         static::deleting(function (Project $project) {
             $project->documents()->whereNotNull('activity_id')->update(['project_id' => null]);
-            $project->activities()->whereIn('type', array_keys(ActivityType::manual()))->update(['project_id' => null]);
+            $project->activities()->whereIn('type', ActivityType::recorded())->update(['project_id' => null]);
         });
 
         static::creating(function (Project $project) {

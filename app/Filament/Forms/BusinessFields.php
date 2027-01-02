@@ -17,6 +17,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -99,6 +100,29 @@ class BusinessFields
 
         return [
             Select::make('method')->label('How')->options(ActivityType::methods())->required($required)->native(false)->columnSpanFull(),
+            ...static::futureDateAndTime($required),
+            static::people($for),
+            Textarea::make('agenda')->label('What for (optional)')->placeholder('e.g. Show the demo, ask about the budget')->rows(2)->maxLength(10000)->columnSpanFull(),
+        ];
+    }
+
+    /** A call nobody answered, and when to try again. @return array<int, Component> */
+    public static function unansweredCall(): array
+    {
+        return [
+            Select::make('type')->label('Called by')->options(ActivityType::attempts())->default(ActivityType::MissedCall->value)->required()->native(false),
+            DateTimePicker::make('happened_at')->label('When')->default(fn () => now())->required()->native(false)->seconds(false)
+                ->displayFormat('d M Y, h:i A')->maxDate(fn () => now()),
+            Section::make('Call again (optional)')->description('The assigned person gets a reminder in the bell 30 minutes before.')
+                ->compact()->columns(2)->columnSpanFull()
+                ->schema(static::futureDateAndTime(fn (Get $get) => filled($get('date')) || filled($get('time')))),
+        ];
+    }
+
+    /** @return array<int, Component> */
+    private static function futureDateAndTime(Closure $required): array
+    {
+        return [
             DatePicker::make('date')->required($required)->native(false)->displayFormat('d M Y')->minDate(today()),
             TimePicker::make('time')->required($required)->seconds(false)
                 ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
@@ -106,8 +130,6 @@ class BusinessFields
                         $fail('Choose a time in the future.');
                     }
                 }]),
-            static::people($for),
-            Textarea::make('agenda')->label('What for (optional)')->placeholder('e.g. Show the demo, ask about the budget')->rows(2)->maxLength(10000)->columnSpanFull(),
         ];
     }
 
@@ -122,7 +144,7 @@ class BusinessFields
         ];
     }
 
-    private static function scheduledAt(string $date, string $time): Carbon
+    public static function scheduledAt(string $date, string $time): Carbon
     {
         return Carbon::parse($date)->setTimeFrom(Carbon::parse($time))->startOfMinute();
     }

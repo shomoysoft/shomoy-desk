@@ -102,11 +102,13 @@ class InteractionsRelationManager extends RelationManager
             ])
             ->filters([
                 SelectFilter::make('show')
-                    ->options(['all' => 'Everything, with status changes and uploads'])
+                    ->options(['unanswered' => 'Calls without an answer', 'all' => 'Everything, with status changes and uploads'])
                     ->placeholder('Meetings and notes')
-                    ->query(fn (Builder $query, array $data) => ($data['value'] ?? null) === 'all'
-                        ? $query
-                        : $query->whereIn('type', array_keys(ActivityType::manual()))),
+                    ->query(fn (Builder $query, array $data) => match ($data['value'] ?? null) {
+                        'all' => $query,
+                        'unanswered' => $query->whereIn('type', ActivityType::unanswered()),
+                        default => $query->whereIn('type', ActivityType::recorded()),
+                    }),
             ])
             ->headerActions([
                 InteractionActions::add()->record(fn () => $this->ownerRecord),
@@ -129,7 +131,7 @@ class InteractionsRelationManager extends RelationManager
                     }))
                     ->after(fn () => $this->dispatch('profile-updated')),
                 ScheduleActions::delete()->iconButton()->tooltip('Delete')
-                    ->visible(fn (Activity $record) => $record->is_planned || $isInteraction($record)),
+                    ->visible(fn (Activity $record) => $record->is_planned || in_array($record->type->value, ActivityType::recorded(), true)),
             ])
             ->paginated([10, 25, 50]);
     }
@@ -177,7 +179,7 @@ class InteractionsRelationManager extends RelationManager
             return $record->contacts->pluck('name')->all();
         }
 
-        return in_array($record->type, ActivityType::contacts(), true) || $record->is_planned
+        return in_array($record->type, [...ActivityType::contacts(), ...ActivityType::unanswered()], true) || $record->is_planned
             ? array_filter([$this->ownerRecord->primaryContact?->name])
             : [];
     }

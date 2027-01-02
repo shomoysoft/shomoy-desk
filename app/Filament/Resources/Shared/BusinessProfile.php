@@ -15,6 +15,7 @@ use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
@@ -107,6 +108,48 @@ class BusinessProfile
                             ->visible(fn (Activity $record) => $record->contacts->isNotEmpty()),
                     ]),
             ]);
+    }
+
+    /** When we tried to reach them without an answer, and how. A wrong entry can be deleted under Meetings. */
+    public static function unansweredCalls(): Section
+    {
+        return Section::make('Calls without an answer')
+            ->icon(Heroicon::OutlinedPhoneXMark)
+            ->collapsible()
+            ->visible(fn (Lead|Client $record) => $record->unansweredCalls->isNotEmpty())
+            ->description(fn (Lead|Client $record) => ($count = $record->openUnansweredCalls()->count())
+                ? static::times($count).' since the last contact'
+                : 'They answered after these calls')
+            ->schema([
+                TextEntry::make('unanswered_calls')->hiddenLabel()->listWithLineBreaks()->limitList(10)->expandableLimitedList()
+                    ->state(fn (Lead|Client $record) => $record->unansweredCalls->map(fn (Activity $call) => implode(' · ', array_filter([
+                        $call->happened_at->format('d M Y, h:i A'), $call->type->triedMethod()->getLabel(), $call->user?->name,
+                    ])))->all()),
+            ]);
+    }
+
+    /** Needs the query scope withUnansweredCalls(). */
+    public static function unansweredCallsColumn(): TextColumn
+    {
+        return TextColumn::make('open_unanswered_calls_count')->label('No answer')->badge()->color('orange')->placeholder('—')->sortable()->toggleable()
+            ->state(fn (Lead|Client $record) => $record->open_unanswered_calls_count ? static::times($record->open_unanswered_calls_count) : null)
+            ->description(fn (Lead|Client $record) => ($call = $record->latestOpenUnansweredCall)
+                ? "{$call->happened_at->format('d M, h:i A')}, {$call->type->triedMethod()->getLabel()}"
+                : null);
+    }
+
+    /** Everyone who did not answer the last time. @param  Builder<Lead>|Builder<Client>  $query  The records the user can open */
+    public static function notAnsweringTab(Builder $query): Tab
+    {
+        return Tab::make('Not answering')
+            ->badge($query->notAnswering()->count() ?: null)
+            ->badgeColor('orange')
+            ->modifyQueryUsing(fn (Builder $query) => $query->notAnswering());
+    }
+
+    private static function times(int $count): string
+    {
+        return $count.' '.Str::plural('time', $count);
     }
 
     /** Requirements from before the pages were simplified, to read only. */

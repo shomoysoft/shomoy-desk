@@ -3,6 +3,7 @@
 namespace App\Models\Concerns;
 
 use App\Enums\ActivityType;
+use App\Enums\LeadStage;
 use App\Enums\ScheduleKind;
 use App\Enums\ScheduleStatus;
 use App\Models\Activity;
@@ -59,16 +60,50 @@ trait IsBusiness
         return $this->hasMany(Activity::class);
     }
 
-    /** Conversations, notes and schedules, without the entries the system adds. */
+    /** Conversations, unanswered calls, notes and schedules, without the entries the system adds. */
     public function communications(): HasMany
     {
-        return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
+        return $this->activities()->whereIn('type', ActivityType::recorded());
+    }
+
+    /** Every time we tried to reach them and nobody answered, the newest first. */
+    public function unansweredCalls(): HasMany
+    {
+        return $this->activities()->whereIn('type', ActivityType::unanswered())->with('user')->latest('happened_at')->latest('id');
+    }
+
+    /** The unanswered calls since we were last in touch. None means they are not waiting to be called again. */
+    public function openUnansweredCalls(): HasMany
+    {
+        return $this->activities()->unansweredSinceContact();
+    }
+
+    public function latestOpenUnansweredCall(): HasOne
+    {
+        return $this->hasOne(Activity::class)
+            ->ofMany(['happened_at' => 'max', 'id' => 'max'], fn (Builder $query) => $query->unansweredSinceContact());
+    }
+
+    /**
+     * What a list needs to show who does not answer: open_unanswered_calls_count and the latest attempt.
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeWithUnansweredCalls(Builder $query): void
+    {
+        $query->withCount('openUnansweredCalls')->with('latestOpenUnansweredCall');
+    }
+
+    /** Businesses that did not answer the last time we called, whatever their status is. @param  Builder<static>  $query */
+    public function scopeNotAnswering(Builder $query): void
+    {
+        $query->whereHas('openUnansweredCalls');
     }
 
     /** The latest meetings that took place, for the profile page. */
     public function recentInteractions(): HasMany
     {
-        return $this->communications()->held()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3);
+        return $this->communications()->held()->whereNotIn('type', ActivityType::unanswered())->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3);
     }
 
     /** Tasks from before follow-ups were planned on the timeline. They are kept but have no screen. */
@@ -175,6 +210,36 @@ trait IsBusiness
             }
 
             return $activity;
+        });
+    }
+
+    /**
+     * Keep that nobody answered. This is not contact: only a lead nobody tried before gets another status.
+     *
+     * @param  ActivityType  $attempt  One of ActivityType::unanswered()
+     * @param  CarbonInterface|null  $callAgainAt  Moves the call that was scheduled for today or earlier, or schedules a new one
+     */
+    public function recordUnansweredCall(ActivityType $attempt, ?CarbonInterface $at = null, ?CarbonInterface $callAgainAt = null): Activity
+    {
+        return DB::transaction(function () use ($attempt, $at, $callAgainAt) {
+            $call = $this->activities()->create(['type' => $attempt, 'description' => 'Nobody answered', 'happened_at' => $at ?? now()]);
+
+            if ($this instanceof Lead && $this->stage === LeadStage::New) {
+                $this->update(['stage' => LeadStage::NoResponse]);
+            }
+
+            if ($callAgainAt) {
+                // A meeting in person or online is another appointment and stays where it is.
+                $due = $this->activities()->planned()->whereIn('type', [ActivityType::Call, ActivityType::WhatsApp])
+                    ->where('happened_at', '<=', now()->endOfDay())->oldest('happened_at')->first();
+
+                $due
+                    ? $due->reschedule($attempt->triedMethod(), $callAgainAt, $due->agenda)
+                    : $this->planSchedule($attempt->triedMethod(), $callAgainAt, contactIds: array_filter([$this->primary_contact_id]));
+                $this->unsetRelation('nextSchedule');
+            }
+
+            return $call;
         });
     }
 

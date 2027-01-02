@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Leads;
 use App\Enums\LeadSource;
 use App\Enums\LeadStage;
 use App\Filament\Actions\AssignAction;
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\Pages\CallLead;
@@ -105,6 +106,7 @@ class LeadResource extends Resource
                             Group::make([
                                 static::business(),
                                 BusinessProfile::recentInteractions(),
+                                BusinessProfile::unansweredCalls(),
                             ])->columnSpan(['lg' => 2]),
                             Group::make([
                                 static::status(),
@@ -259,8 +261,10 @@ class LeadResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['assignee', 'participants', 'latestCommunication'])->withSchedule())
-            ->defaultSort(fn (Builder $query) => $query->orderByRaw('next_schedule_at IS NULL')->orderBy('next_schedule_at')->orderByDesc('id'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['assignee', 'participants', 'latestCommunication'])->withSchedule()->withUnansweredCalls())
+            ->defaultSort(fn (Builder $query, ListLeads $livewire) => $livewire->activeTab === 'not_answering'
+                ? $query->orderByDesc('open_unanswered_calls_count')->orderByDesc('id')
+                : $query->orderByRaw('next_schedule_at IS NULL')->orderBy('next_schedule_at')->orderByDesc('id'))
             ->columns([
                 TextColumn::make('business_name')->label('Business / client')->searchable(['business_name', 'name'])->sortable()->weight('bold')->wrap()
                     ->state(fn (Lead $record) => $record->businessName())->limit(self::LIST_LENGTH)
@@ -285,6 +289,7 @@ class LeadResource extends Resource
                     ->tooltip(fn (Lead $record) => static::fullText($record->name)),
                 TextColumn::make('next_schedule_at')->label('Next meeting')->dateTime('d M Y, h:i A')->placeholder('—')->sortable()->wrap()
                     ->description(fn (Lead $record) => $record->nextSchedule ? Str::limit($record->nextSchedule->title(), 28) : null),
+                BusinessProfile::unansweredCallsColumn(),
                 TextColumn::make('last_contact_at')->label('Last contact')->since()->placeholder('Never')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('client_notes')->label('Notes')->placeholder('No notes')->wrap()->toggleable()
                     ->state(fn (Lead $record) => Str::limit(static::noteLines($record)[0] ?? '', self::LIST_LENGTH) ?: null)
@@ -309,6 +314,7 @@ class LeadResource extends Resource
             ])
             ->recordActions([
                 LeadActions::call()->iconButton()->tooltip('Start meeting'),
+                InteractionActions::noAnswer()->iconButton()->tooltip('No answer'),
                 LeadActions::whatsappChat()->iconButton()->tooltip('Open WhatsApp chat'),
                 LeadActions::messengerChat()->iconButton()->tooltip('Open Messenger chat'),
             ])

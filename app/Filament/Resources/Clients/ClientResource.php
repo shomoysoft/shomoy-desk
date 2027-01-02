@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Clients;
 
 use App\Enums\ClientStatus;
 use App\Filament\Actions\AssignAction;
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Forms\ReachFields;
 use App\Filament\Resources\Clients\Pages\CreateClient;
@@ -164,6 +165,7 @@ class ClientResource extends Resource
                     ]),
                 BusinessProfile::primaryContact(),
                 BusinessProfile::recentInteractions(),
+                BusinessProfile::unansweredCalls(),
                 static::firstConversations(),
             ])->columnSpan(['lg' => 2]),
             Group::make([
@@ -225,10 +227,13 @@ class ClientResource extends Resource
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query
                 ->with('assignee')
+                ->withUnansweredCalls()
                 ->withCount('projects')
                 ->withSum(['projects as total_value' => fn (Builder $q) => $q->where('status', '!=', 'cancelled')], 'total_value')
                 ->withSum('projects as total_received', 'amount_received'))
-            ->defaultSort('company_name')
+            ->defaultSort(fn (Builder $query, ListClients $livewire) => $livewire->activeTab === 'not_answering'
+                ? $query->orderByDesc('open_unanswered_calls_count')->orderBy('company_name')
+                : $query->orderBy('company_name'))
             ->columns([
                 TextColumn::make('company_name')
                     ->label('Client')
@@ -242,6 +247,7 @@ class ClientResource extends Resource
                 TextColumn::make('phone')->label('Phone and email')->searchable(['phone', 'email'])->placeholder('—')
                     ->state(fn (Client $record) => $record->phone ?: $record->email)
                     ->description(fn (Client $record) => $record->phone ? $record->email : null),
+                BusinessProfile::unansweredCallsColumn(),
                 TextColumn::make('country')->formatStateUsing(fn (string $state) => Country::name($state))->placeholder('—')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('projects_count')->label('Projects')->sortable()->alignCenter()
                     ->visible(fn () => ProjectResource::canAccess()),
@@ -264,6 +270,7 @@ class ClientResource extends Resource
                     ->visible(fn () => auth()->user()->isAdmin()),
             ])
             ->recordActions([
+                InteractionActions::noAnswer()->iconButton()->tooltip('No answer'),
                 ViewAction::make()->iconButton()->tooltip('View'),
                 EditAction::make()->iconButton()->tooltip('Edit'),
             ])

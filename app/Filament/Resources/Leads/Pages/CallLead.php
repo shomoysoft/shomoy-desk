@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Leads\Pages;
 use App\Enums\ActivityType;
 use App\Enums\QuestionCategory;
 use App\Enums\QuestionStatus;
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Forms\BusinessFields;
 use App\Filament\Resources\Leads\LeadResource;
@@ -108,6 +109,7 @@ class CallLead extends Page
             Action::make('dial')->label($phone)->icon(Heroicon::OutlinedPhone)->color('success')
                 ->visible(filled($phone))->url("tel:{$phone}"),
             LeadActions::whatsappChat(),
+            InteractionActions::noAnswer()->after(fn () => $this->leave()),
         ];
     }
 
@@ -138,7 +140,7 @@ class CallLead extends Page
                 Section::make('Meeting notes')->compact()->schema([
                     Select::make('type')->label('How')->options(ActivityType::interactions())->required()->native(false),
                     BusinessFields::people($this->getRecord(), 'talked_to'),
-                    Textarea::make('notes')->placeholder('Anything else they said, or "No answer"')->rows(5)->maxLength(self::MAX_LENGTH)
+                    Textarea::make('notes')->placeholder('Anything else they said')->rows(5)->maxLength(self::MAX_LENGTH)
                         ->required(fn () => $this->answerIds === [])
                         ->validationMessages(['required' => 'Write a note or answer at least one question.']),
                     Toggle::make('plan_done')
@@ -174,6 +176,12 @@ class CallLead extends Page
         });
 
         Notification::make()->title('Meeting notes saved')->success()->send();
+        $this->leave();
+    }
+
+    /** Back to the lead, without a warning about unsaved changes. */
+    private function leave(): void
+    {
         $this->rememberData();
         $url = LeadResource::getUrl('view', ['record' => $this->getRecord()]);
         $this->redirect($url, navigate: FilamentView::hasSpaMode($url));

@@ -36,7 +36,7 @@ class ActivityPolicy
     public function delete(User $user, Activity $activity): bool
     {
         $isOwn = $activity->user_id === $user->id
-            && ($activity->is_planned || array_key_exists($activity->type->value, ActivityType::manual()));
+            && ($activity->is_planned || in_array($activity->type->value, ActivityType::recorded(), true));
 
         return $this->allows($user, $activity, 'delete') || ($isOwn && $this->update($user, $activity));
     }

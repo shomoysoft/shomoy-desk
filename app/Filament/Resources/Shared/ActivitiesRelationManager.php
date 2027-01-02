@@ -66,7 +66,7 @@ class ActivitiesRelationManager extends RelationManager
                 CreateAction::make()->authorize(fn () => auth()->user()->can('update', $this->ownerRecord))->label('Add note')->icon(Heroicon::OutlinedPencilSquare)->modalHeading('Add to timeline'),
             ])
             ->recordActions([
-                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => ! $record->is_planned && array_key_exists($record->type->value, ActivityType::manual())),
+                DeleteAction::make()->iconButton()->visible(fn (Activity $record) => ! $record->is_planned && in_array($record->type->value, ActivityType::recorded(), true)),
             ])
             ->paginated([10, 25, 50]);
     }

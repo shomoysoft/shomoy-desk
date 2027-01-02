@@ -47,12 +47,12 @@ class ScheduleActions
             ->color('success')
             ->visible(fn (Activity $record) => $record->isPending())
             ->modalHeading('How did the meeting go?')
-            ->modalDescription(fn (Activity $record) => $record->agenda ? "Planned: {$record->agenda}" : null)
+            ->modalDescription(fn (Activity $record) => ($record->agenda ? "Planned: {$record->agenda}. " : '').'If nobody answered, use "No answer" on the page of the lead or client instead.')
             ->modalSubmitActionLabel('Save notes')
             ->fillForm(fn (Activity $record) => ['type' => array_key_exists($record->type->value, ActivityType::interactions()) ? $record->type->value : null])
             ->schema([
                 Select::make('type')->label('How')->options(ActivityType::interactions())->required(),
-                Textarea::make('description')->label('Notes')->placeholder('What they said, what they need and what was agreed, or "No answer"')
+                Textarea::make('description')->label('Notes')->placeholder('What they said, what they need and what was agreed')
                     ->rows(8)->required()->maxLength(10000),
             ])
             ->action(function (Activity $record, array $data): void {

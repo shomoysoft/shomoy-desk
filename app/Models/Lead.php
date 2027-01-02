@@ -338,7 +338,7 @@ class Lead extends Model
                 $task->completion_notes ? "Result: {$task->completion_notes}" : null,
             ]))),
             'MEETINGS AND NOTES, THE OLDEST FIRST' => $this->communications()->oldest('happened_at')->oldest('id')->get()
-                ->filter(fn (Activity $activity) => ! $activity->is_planned || filled($activity->agenda))
+                ->filter(fn (Activity $activity) => $activity->is_planned ? filled($activity->agenda) : ! $activity->type->triedMethod())
                 ->map(fn (Activity $activity) => $activity->plainText()),
         ])
             ->filter(fn (Collection $texts) => $texts->isNotEmpty())

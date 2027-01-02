@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -153,6 +154,22 @@ class Activity extends Model
     public function scopeContact(Builder $query): void
     {
         $query->held()->whereIn('type', ActivityType::contacts());
+    }
+
+    /**
+     * Attempts nobody answered, since the last time we were in touch with the same lead or client.
+     *
+     * @param  Builder<Activity>  $query
+     */
+    public function scopeUnansweredSinceContact(Builder $query): void
+    {
+        $query->whereIn('activities.type', ActivityType::unanswered())
+            ->whereNotExists(fn (QueryBuilder $contact) => $contact->from('activities as contact')
+                ->where('contact.is_planned', false)
+                ->whereIn('contact.type', ActivityType::contacts())
+                ->whereColumn('contact.happened_at', '>=', 'activities.happened_at')
+                ->where(fn (QueryBuilder $same) => $same->whereColumn('contact.lead_id', 'activities.lead_id')
+                    ->orWhereColumn('contact.client_id', 'activities.client_id')));
     }
 
     /**
@@ -314,7 +331,7 @@ class Activity extends Model
 
         // Without access to projects, a client's timeline keeps only what people wrote themselves.
         if (! $user->hasPermission(PermissionSection::Projects)) {
-            $query->where(fn (Builder $q) => $q->whereNull('project_id')->orWhereIn('type', array_keys(ActivityType::manual())));
+            $query->where(fn (Builder $q) => $q->whereNull('project_id')->orWhereIn('type', ActivityType::recorded()));
         }
     }
 

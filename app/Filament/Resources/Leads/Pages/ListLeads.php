@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Leads\Pages;
 use App\Enums\LeadStage;
 use App\Filament\Forms\LeadFields;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Filament\Resources\Shared\BusinessProfile;
 use App\Filament\Resources\Shared\SearchesPhoneNumbers;
 use App\Models\Lead;
 use Filament\Actions\CreateAction;
@@ -13,6 +14,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\On;
 
 class ListLeads extends ListRecords
 {
@@ -41,6 +43,10 @@ class ListLeads extends ListRecords
         return $result;
     }
 
+    /** The tabs were counted before a call was recorded. This is a new request, so they are counted again. */
+    #[On('profile-updated')]
+    public function refreshTabs(): void {}
+
     public function getTabs(): array
     {
         $tabs = [
@@ -53,6 +59,7 @@ class ListLeads extends ListRecords
             'upcoming' => Tab::make('Upcoming')
                 ->badge(LeadResource::getEloquentQuery()->upcoming()->count() ?: null)
                 ->modifyQueryUsing(fn (Builder $query) => $query->upcoming()),
+            'not_answering' => BusinessProfile::notAnsweringTab(LeadResource::getEloquentQuery()),
         ];
         $counts = LeadResource::getEloquentQuery()->toBase()->selectRaw('stage, count(*) as total')->groupBy('stage')->pluck('total', 'stage');
 

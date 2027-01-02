@@ -17,6 +17,8 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     case OnlineMeeting = 'online_meeting';
     case Email = 'email';
     case Other = 'other';
+    case MissedCall = 'missed_call';
+    case MissedWhatsApp = 'missed_whatsapp';
     case Status = 'status';
     case Proposal = 'proposal';
     case Invoice = 'invoice';
@@ -35,6 +37,8 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::OnlineMeeting => 'Google Meet',
             self::Email => 'Email',
             self::Other => 'Other',
+            self::MissedCall => 'Phone Call, No Answer',
+            self::MissedWhatsApp => 'WhatsApp, No Answer',
             self::Status => 'Status Change',
             self::Proposal => 'Proposal',
             self::Invoice => 'Payment Request',
@@ -50,6 +54,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::Payment => 'success',
             self::Status => 'primary',
             self::Invoice => 'warning',
+            self::MissedCall, self::MissedWhatsApp => 'orange',
             self::Proposal, self::Document => 'info',
             default => 'gray',
         };
@@ -64,6 +69,7 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
             self::WhatsApp, self::Messenger, self::Other => Heroicon::OutlinedChatBubbleLeftRight,
             self::OnlineMeeting => Heroicon::OutlinedVideoCamera,
             self::Email => Heroicon::OutlinedEnvelope,
+            self::MissedCall, self::MissedWhatsApp => Heroicon::OutlinedPhoneXMark,
             self::Status => Heroicon::OutlinedCheckCircle,
             self::Proposal => Heroicon::OutlinedDocumentText,
             self::Invoice => Heroicon::OutlinedReceiptPercent,
@@ -77,6 +83,30 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
     public static function contacts(): array
     {
         return [self::Call, self::WhatsApp, self::Messenger, self::OnlineMeeting, self::Meeting, self::Email, self::Other];
+    }
+
+    /** We tried to reach them and nobody answered, so these never count as contact. @return array<int, self> */
+    public static function unanswered(): array
+    {
+        return [self::MissedCall, self::MissedWhatsApp];
+    }
+
+    /** What was used for an attempt nobody answered. Null for every other type. */
+    public function triedMethod(): ?self
+    {
+        return match ($this) {
+            self::MissedCall => self::Call,
+            self::MissedWhatsApp => self::WhatsApp,
+            default => null,
+        };
+    }
+
+    /** Ways to try to reach someone, as options for a select. @return array<string, string> */
+    public static function attempts(): array
+    {
+        return collect(self::unanswered())
+            ->mapWithKeys(fn (self $type) => [$type->value => $type->triedMethod()->getLabel()])
+            ->all();
     }
 
     /** Types to choose from when recording an interaction. @return array<string, string> */
@@ -118,5 +148,11 @@ enum ActivityType: string implements HasColor, HasIcon, HasLabel
         return collect([self::Note, ...self::contacts()])
             ->mapWithKeys(fn (self $type) => [$type->value => $type->getLabel()])
             ->all();
+    }
+
+    /** Everything people record about the contact with a lead or client, also when nobody answered. @return array<int, string> */
+    public static function recorded(): array
+    {
+        return [...array_keys(self::manual()), ...array_column(self::unanswered(), 'value')];
     }
 }

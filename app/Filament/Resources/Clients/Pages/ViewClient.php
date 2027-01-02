@@ -35,6 +35,7 @@ class ViewClient extends ViewRecord
     {
         return [
             InteractionActions::add(),
+            InteractionActions::noAnswer(),
             ScheduleActions::plan(),
             Action::make('newProject')
                 ->authorize(fn () => auth()->user()->can('create', Project::class))

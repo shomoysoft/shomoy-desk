@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Leads\Pages;
 
+use App\Filament\Actions\InteractionActions;
 use App\Filament\Actions\LeadActions;
 use App\Filament\Actions\ScheduleActions;
 use App\Filament\Resources\Leads\LeadResource;
@@ -25,6 +26,7 @@ class ViewLead extends ViewRecord
         return [
             LeadActions::status($this->getRecord()),
             LeadActions::call(),
+            InteractionActions::noAnswer(),
             ScheduleActions::plan(),
             LeadActions::copy(),
             ActionGroup::make([
