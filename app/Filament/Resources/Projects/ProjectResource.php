@@ -90,8 +90,7 @@ class ProjectResource extends Resource
                         ->schema([
                             Select::make('client_id')
                                 ->label('Client')
-                                ->relationship('client', 'company_name', fn (Builder $query, ?Project $record) => $query
-                                    ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('clients.id', $record?->client_id)))
+                                ->relationship('client', 'company_name', fn (Builder $query, ?Project $record) => $query->selectableBy(auth()->user(), $record?->client_id))
                                 ->searchable()
                                 ->preload()
                                 ->required()

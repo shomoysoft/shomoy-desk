@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ClientStatus;
 use App\Models\Concerns\CleansPhoneNumbers;
 use App\Models\Concerns\IsBusiness;
+use App\Models\Concerns\Selectable;
 use App\Support\PhoneNumber;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -27,6 +28,7 @@ class Client extends Model
     use HasFactory;
 
     use IsBusiness;
+    use Selectable;
 
     protected $attributes = [
         'status' => 'active',

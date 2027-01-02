@@ -64,6 +64,12 @@ trait IsBusiness
         return $this->activities()->whereIn('type', array_keys(ActivityType::manual()));
     }
 
+    /** The latest meetings that took place, for the profile page. */
+    public function recentInteractions(): HasMany
+    {
+        return $this->communications()->held()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3);
+    }
+
     /** Tasks from before follow-ups were planned on the timeline. They are kept but have no screen. */
     public function tasks(): HasMany
     {
@@ -160,6 +166,7 @@ trait IsBusiness
         return DB::transaction(function () use ($attributes, $contactIds) {
             $activity = $this->activities()->create($attributes);
             $activity->setContacts($contactIds);
+            $this->unsetRelation('recentInteractions');
 
             // Talking to a lead again also reopens one that was lost.
             if ($this instanceof Lead && in_array($activity->type, ActivityType::contacts(), true)) {

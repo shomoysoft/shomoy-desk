@@ -86,7 +86,8 @@ class BusinessProfile
                 RepeatableEntry::make('recent_interactions')
                     ->hiddenLabel()
                     ->placeholder('No meeting notes yet.')
-                    ->state(fn (Lead|Client $record) => $record->communications()->held()->with(['user', 'contacts'])->latest('happened_at')->latest('id')->limit(3)->get())
+                    // Filament asks for this once per field it draws, so it has to be the loaded relation, not a new query.
+                    ->state(fn (Lead|Client $record) => $record->recentInteractions)
                     ->columns(3)
                     ->schema([
                         TextEntry::make('type')->hiddenLabel()->badge(),

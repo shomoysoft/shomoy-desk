@@ -9,10 +9,13 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Clients\RelationManagers as ClientRelations;
 use App\Filament\Resources\Documents\DocumentResource;
+use App\Filament\Resources\Documents\Pages\ManageDocuments;
 use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\PaymentRequests\Pages\ListPaymentRequests;
 use App\Filament\Resources\PaymentRequests\PaymentRequestResource;
 use App\Filament\Resources\Payments\PaymentResource;
+use App\Filament\Resources\Projects\Pages\CreateProject;
+use App\Filament\Resources\Projects\Pages\EditProject;
 use App\Filament\Resources\Projects\Pages\ViewProject;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Projects\RelationManagers as ProjectRelations;
@@ -27,6 +30,7 @@ use App\Filament\Widgets\PaymentsDue;
 use App\Filament\Widgets\RecentProjects;
 use App\Filament\Widgets\RevenueChart;
 use App\Filament\Widgets\StatsOverview;
+use App\Models\Client;
 use App\Models\Document;
 use App\Models\Lead;
 use App\Models\Payment;
@@ -38,6 +42,7 @@ use App\Models\User;
 use App\Services\DocumentGenerator;
 use Database\Seeders\DemoSeeder;
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Select;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -202,6 +207,22 @@ class AdminPanelTest extends TestCase
 
         $proposal = Proposal::where('title', 'Phase 2 — Mobile App')->firstOrFail();
         $this->assertEquals(55000, $proposal->total);
+    }
+
+    public function test_an_admin_can_pick_every_client_and_project_in_the_forms(): void
+    {
+        $this->actingAs($this->admin);
+        $client = Client::factory()->create();
+        $project = Project::factory()->create();
+
+        $offers = fn (int $id) => fn (Select $field) => array_key_exists($id, $field->getOptions());
+
+        Livewire::test(CreateProject::class)->assertFormFieldExists('client_id', $offers($client->id));
+        Livewire::test(EditProject::class, ['record' => $project->id])->assertFormFieldExists('client_id', $offers($client->id));
+        Livewire::test(ManageDocuments::class)
+            ->mountAction('create')
+            ->assertFormFieldExists('client_id', $offers($client->id))
+            ->assertFormFieldExists('project_id', $offers($project->id));
     }
 
     public function test_settings_are_saved_and_used_on_documents(): void

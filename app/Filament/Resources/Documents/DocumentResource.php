@@ -40,16 +40,14 @@ class DocumentResource extends Resource
             ->components([
                 Select::make('project_id')
                     ->label('Project')
-                    ->relationship('project', 'name', fn (Builder $query, ?Document $record) => $query
-                        ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('projects.id', $record?->project_id))->latest())
+                    ->relationship('project', 'name', fn (Builder $query, ?Document $record) => $query->selectableBy(auth()->user(), $record?->project_id)->latest())
                     ->getOptionLabelFromRecordUsing(fn ($record) => $record->label())
                     ->searchable(['code', 'name'])
                     ->preload()
                     ->live(),
                 Select::make('client_id')
                     ->label('Client')
-                    ->relationship('client', 'company_name', fn (Builder $query, ?Document $record) => $query
-                        ->where(fn (Builder $q) => $q->visibleTo(auth()->user())->orWhere('clients.id', $record?->client_id)))
+                    ->relationship('client', 'company_name', fn (Builder $query, ?Document $record) => $query->selectableBy(auth()->user(), $record?->client_id))
                     ->searchable()
                     ->preload()
                     ->helperText('Filled from the project automatically.')

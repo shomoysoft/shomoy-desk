@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ActivityType;
 use App\Enums\PaymentRequestStatus;
 use App\Enums\ProjectStatus;
+use App\Models\Concerns\Selectable;
 use App\Support\DocumentNumber;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -23,6 +24,8 @@ class Project extends Model
 {
     /** @use HasFactory<ProjectFactory> */
     use HasFactory;
+
+    use Selectable;
 
     /** Suggestions for the "type" field; any free text is allowed. */
     public const TYPES = [

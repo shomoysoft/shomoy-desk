@@ -327,6 +327,26 @@ class BusinessProfileTest extends TestCase
         $this->assertSame('Agreed on the price', $client->communications()->sole()->description);
     }
 
+    public function test_the_latest_meetings_on_a_profile_are_loaded_once(): void
+    {
+        $lead = Lead::factory()->create(['assigned_to' => $this->user->id]);
+        $client = Client::factory()->create(['assigned_to' => $this->user->id]);
+        foreach ([$lead, $client] as $business) {
+            foreach (['First talk', 'Second talk', 'Third talk'] as $subject) {
+                $business->recordInteraction(['type' => ActivityType::Call, 'subject' => $subject, 'description' => 'Talked'], [$business->primary_contact_id]);
+            }
+        }
+
+        foreach ([LeadResource::getUrl('view', ['record' => $lead]), ClientResource::getUrl('view', ['record' => $client])] as $url) {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+
+            $this->get($url)->assertOk()->assertSee('Third talk');
+
+            $this->assertCount(1, array_filter(DB::getQueryLog(), fn (array $query) => str_contains($query['query'], 'from "activities"') && str_ends_with($query['query'], 'limit 3')));
+        }
+    }
+
     public function test_the_migration_turns_contact_persons_into_contacts(): void
     {
         $project = Project::factory()->create();
